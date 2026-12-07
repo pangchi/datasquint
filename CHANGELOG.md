@@ -23,6 +23,7 @@ The version is set in `version.py`. It's shown at the bottom of the sidebar and 
 
 ### Fixed
 - On GitHub, `templates/index.html` was still the 2.24.0 page and the 2.25.0 page had been uploaded as `index (1).html` at the top level (Browser tabs list missing). It's back in `templates/`.
+- Leftover files removed from the package: an old copy of the page at the top level (`index.html`, about 2.11, unused), a test log (`off`), and `download`, which is restored to its real name `.gitignore` so `.env` and `secret.key` are kept out of git again.
 
 ## 2.26.1 — 2026-11-19
 
