@@ -8,6 +8,11 @@ All notable changes to Datasquint (called pgPeek up to 1.4.0). Versions follow `
 
 The version is set in `version.py`. It's shown at the bottom of the sidebar and on the Help page, returned by `/api/version`, and recorded in chat exports.
 
+## 2.27.1 — 2026-12-07
+
+### Changed
+- **The sidebar's bottom menu folds up.** Click **MENU** to fold Database, Storage, Export/Import, Delete all, Settings and Help into one row of icons (names in tooltips), giving the chat list more room; click again to unfold. Remembered per browser.
+
 ## 2.27.0 — 2026-11-24
 
 ### Added

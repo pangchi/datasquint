@@ -35,6 +35,8 @@ This guide covers everyday use. For installation and settings, see the README.
 | **Export all chats** / **Import chats** | Back up your chats to a file, or load them back. |
 | **Storage** | See every uploaded file and delete the ones you no longer need. |
 | **Delete all chats** | Clears your chat list, optionally with the files in it. |
+
+Click **MENU** above these to fold them into one row of icons (point at an icon to see its name), which leaves more room for your chat list; click it again to unfold. Datasquint remembers your choice.
 | **Help** | Opens this guide. |
 | Version | The Datasquint version, shown at the very bottom (for example *Datasquint 1.0.0*). Mention it when reporting a problem. |
 
