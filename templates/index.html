@@ -302,6 +302,11 @@ textarea{flex:1;border:0;outline:0;resize:none;background:none;max-height:40vh;p
 .sqlnote{padding:6px 12px;color:var(--muted)}
 .check{display:flex;align-items:center;gap:8px;margin-top:14px;font-size:14px;color:var(--ink)}
 .grid2{display:grid;grid-template-columns:2fr 1fr;gap:0 10px}
+.pwwrap{position:relative;display:block}
+.pwwrap input{padding-right:34px !important}
+.pwwrap .peek{position:absolute;right:4px;top:50%;transform:translateY(-50%);background:none;border:0;padding:4px;border-radius:4px;cursor:pointer;color:var(--muted);line-height:0}
+.pwwrap .peek:hover,.pwwrap .peek[aria-pressed=true]{color:var(--ink)}
+.pwwrap .peek:focus-visible{outline:2px solid var(--accent)}
 dialog input[type=text],dialog input[type=password],dialog select.full{width:100%;border:1px solid var(--line);border-radius:6px;padding:7px 8px;background:var(--bg);max-width:none}
 #dbDialog{max-height:92vh;overflow:auto}
 #sshFields{border:1px solid var(--line);border-radius:8px;padding:2px 12px 12px;margin-top:8px}
@@ -1702,6 +1707,27 @@ document.addEventListener("click", e => { if (!e.target.closest(".dbwrap")) $("#
 /* ---------- connection manager ---------- */
 const dbDlg = $("#dbDialog");
 const SECRET_KEEP = "Saved – leave blank to keep";
+
+// An eye button in every password box: shows what you typed while pressed on, hides it again when the dialog closes.
+// Saved passwords are never sent to the page, so a saved one shows as the placeholder, not the password itself.
+const EYE = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+const EYE_OFF = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.9 17.9A10 10 0 0112 19C5 19 1 12 1 12a18 18 0 015.1-5.9M9.9 4.2A9 9 0 0112 4c7 0 11 7 11 7a18 18 0 01-2.2 3.2M14.1 14.1a3 3 0 01-4.2-4.2M1 1l22 22"/></svg>';
+function addPeek(input){
+  if (input.dataset.peek) return; input.dataset.peek = "1";
+  const wrap = document.createElement("span"); wrap.className = "pwwrap";
+  input.replaceWith(wrap); wrap.appendChild(input);
+  const b = document.createElement("button"); b.type = "button"; b.className = "peek";
+  const set = show => { input.type = show ? "text" : "password"; b.innerHTML = show ? EYE_OFF : EYE;
+    b.setAttribute("aria-pressed", String(show)); b.title = b.ariaLabel = show ? "Hide password" : "Show password"; };
+  set(false);
+  b.onmousedown = e => e.preventDefault();          // keep the cursor in the box
+  b.onclick = () => set(input.type === "password");
+  wrap.appendChild(b);
+  input.closest("dialog")?.addEventListener("close", () => set(false));
+  input.addEventListener("peek:hide", () => set(false));
+  input.form?.addEventListener("submit", () => set(false));
+}
+document.querySelectorAll('input[type=password]').forEach(addPeek);
 function renderConnList(){
   const list = $("#connList"); if (!list) return;
   list.innerHTML = "";
@@ -1735,6 +1761,7 @@ function fillForm(x){
   $("#envNote").hidden = !ro;
   $("#cName").value = x?.name || ""; $("#dbHost").value = x?.host || ""; $("#dbPort").value = x?.port || "";
   $("#dbName").value = x?.dbname || ""; $("#dbUser").value = x?.user || ""; $("#dbSsl").value = x?.sslmode || "";
+  document.querySelectorAll("#dbDialog input[data-peek]").forEach(i => i.dispatchEvent(new Event("peek:hide")));   // another connection: hide again
   $("#dbPass").value = ""; $("#dbPass").placeholder = x?.has_password ? SECRET_KEEP : "";
   $("#cSchemas").value = x?.schemas || ""; $("#cContext").value = x?.context || "";
   const dflt = x?.default_timeout_s ?? dbInfo.default_timeout_s ?? 15, top = x?.max_timeout_s ?? dbInfo.max_timeout_s ?? 600;

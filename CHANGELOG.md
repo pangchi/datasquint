@@ -8,6 +8,11 @@ All notable changes to Datasquint (called pgPeek up to 1.4.0). Versions follow `
 
 The version is set in `version.py`. It's shown at the bottom of the sidebar and on the Help page, returned by `/api/version`, and recorded in chat exports.
 
+## 2.27.2 — 2026-12-08
+
+### Added
+- **Eye button in password boxes** (database password, SSH password, key passphrase): shows what you typed, click again to hide. It hides again when the dialog closes or another connection is opened. A saved password is still never sent to the page, so it stays shown as *Saved – leave blank to keep*.
+
 ## 2.27.1 — 2026-12-07
 
 ### Changed

@@ -253,6 +253,7 @@ Usually your administrator sets these up. To add one yourself: **Database → + 
   Times are UTC; the workshop is in Singapore (UTC+8)
   ```
 - **Rows returned** is the most rows one query on this database sends to the AI. Blank uses the default (200 unless your administrator changed `DB_MAX_ROWS`); up to 5000 is allowed. Raise it when you want the AI to read longer lists, but asking for totals and summaries is usually better: more rows use more of the AI's context and make answers slower. The result card shows the first 100 rows, and **Download CSV** always saves the whole result.
+- **Password**: click the eye at the right of the box to see what you typed, and again to hide it. A password that's already saved isn't shown (it never leaves the server); leave the box blank to keep it.
 - **Query timeout (seconds)** is how long one query on this database may run before it's stopped. Leave it blank for the default (15 s unless your administrator changed `DB_TIMEOUT_MS`). Raise it, e.g. to 60 or 120, for a database where reports over large tables are slow; the most allowed is 600 s unless `DB_TIMEOUT_MAX_MS` says otherwise. When a query is stopped, the message says which limit applied, and the AI usually retries with a simpler query.
 - **Connect through SSH** is for databases behind a server. **Browse…** helps pick a key file.
 - Passwords are stored encrypted and never shown again; leave them blank when editing to keep them.
