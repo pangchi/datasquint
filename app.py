@@ -50,6 +50,7 @@ except ImportError:
 import logsetup
 LOG_PATH = logsetup.setup()   # before the other modules log anything
 import db
+import docconvert
 import filesql
 import scriptgen
 import updater
@@ -192,26 +193,36 @@ ID_RE = re.compile(r"^[0-9a-f]{32}$")
 
 
 # ---------------------------------------------------------------- uploads
+def extract_document(path, name, mime, html_mode=None):
+    """Text for the AI and how it was made: (text, conversion or None). HTML, PDF and Word files become Markdown
+    (docconvert.py); conversion = {"to", "by", "from_chars", "chars"} so the page can show what it saved."""
+    ext = os.path.splitext(name)[1].lower()
+    if ext == ".pdf":
+        md, by = docconvert.pdf_to_markdown(path)
+        return md, {"to": "markdown", "by": by, "chars": len(md)}
+    if ext == ".docx":
+        md, by = docconvert.docx_to_markdown(path)
+        return md, {"to": "markdown", "by": by, "chars": len(md)}
+    text = extract_text(path, name, mime)
+    mode = (html_mode or docconvert.HTML_DEFAULT).lower()
+    if ext in (".html", ".htm", ".xhtml") and mode != "code":
+        try:
+            md, by = docconvert.html_to_markdown(text)
+        except Exception as e:          # odd markup: better the page as code than no page
+            ulog.warning("%s couldn't be converted to Markdown (%s); sending it as code", name, e)
+            return text, None
+        if md.strip():
+            return md, {"to": "markdown", "by": by, "from_chars": len(text), "chars": len(md)}
+    return text, None
+
+
 def extract_text(path, name, mime):
     """Return text content of a document, or raise ValueError if unsupported."""
     ext = os.path.splitext(name)[1].lower()
     if ext == ".pdf":
-        try:
-            from pypdf import PdfReader
-        except ImportError:
-            raise ValueError("PDF support needs 'pip install pypdf'")
-        reader = PdfReader(path)
-        return "\n\n".join(f"[Page {i + 1}]\n{p.extract_text() or ''}" for i, p in enumerate(reader.pages))
+        return docconvert.pdf_to_markdown(path)[0]
     if ext == ".docx":
-        try:
-            import docx
-        except ImportError:
-            raise ValueError("Word support needs 'pip install python-docx'")
-        d = docx.Document(path)
-        out = [p.text for p in d.paragraphs]
-        for t in d.tables:
-            out += [" | ".join(c.text.strip() for c in row.cells) for row in t.rows]
-        return "\n".join(out)
+        return docconvert.docx_to_markdown(path)[0]
     if ext in (".xlsx", ".xlsm"):
         try:
             from openpyxl import load_workbook
@@ -481,7 +492,9 @@ def _process_upload(f, ext, fid, folder):
                 return jsonify(error=f"This file couldn't be loaded as a table ({table_error or 'unknown reason'}), "
                                      f"and files read as text are limited to {MAX_UPLOAD_MB} MB."), 400
             try:
-                text = extract_text(path, name, mime)
+                text, conversion = extract_document(path, name, mime, request.form.get("html_mode"))
+                if conversion:
+                    meta["conversion"] = conversion
             except Exception as e:
                 ulog.warning("%s couldn't be read: %s%s", f.filename, e, f" (table loader: {table_error})" if table_error else "")
                 remove_tree(folder)
@@ -497,7 +510,12 @@ def _process_upload(f, ext, fid, folder):
 
     with open(os.path.join(folder, "meta.json"), "w") as fh:
         json.dump(meta, fh)
-    out = {k: meta[k] for k in ("id", "name", "mime", "size", "kind", "truncated", "stats", "table_error", "warnings") if k in meta}
+    out = {k: meta[k] for k in ("id", "name", "mime", "size", "kind", "truncated", "stats", "table_error", "warnings",
+                                "conversion") if k in meta}
+    if meta.get("conversion"):
+        c = meta["conversion"]
+        ulog.info("%s converted to Markdown by %s: %s characters%s", meta["name"], c["by"], f"{c['chars']:,}",
+                  f" (was {c['from_chars']:,})" if c.get("from_chars") else "")
     ulog.info("Uploaded %s: %s bytes, %s", meta["name"], f"{meta['size']:,}",
               f"{len(meta['tables'])} table(s), {sum(t['rows'] for t in meta['tables']):,} rows" if meta.get("tables")
               else meta["kind"] + (" (truncated)" if meta.get("truncated") else ""))
@@ -775,7 +793,9 @@ def collect_attachments(msg, ftables=None):
         elif meta.get("tables"):   # loaded as a table earlier, but SQL over files is now turned off
             label = meta["name"] + " (first lines only)"
         else:
-            label = meta["name"] + (" (truncated)" if meta.get("truncated") else "")
+            conv = meta.get("conversion")
+            label = meta["name"] + (" (converted to Markdown)" if conv and conv.get("to") == "markdown" else "") \
+                + (" (truncated)" if meta.get("truncated") else "")
         docs.append((label, body))
     return docs, images
 

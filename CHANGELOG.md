@@ -8,6 +8,16 @@ All notable changes to Datasquint (called pgPeek up to 1.4.0). Versions follow `
 
 The version is set in `version.py`. It's shown at the bottom of the sidebar and on the Help page, returned by `/api/version`, and recorded in chat exports.
 
+## 2.28.0 — 2026-12-29
+
+### Added
+- **HTML, PDF and Word attachments are sent to the AI as Markdown** (new `docconvert.py`): fewer tokens, and structure the model can use.
+  - **HTML**: scripts, styles, embedded images, hidden parts and form controls removed; `markdownify` + BeautifulSoup convert the rest (a built-in converter when they're missing). A typical page shrinks 80–99%. **Settings → Attached HTML files go to the AI as** can keep the raw code instead, for questions about the page itself; `HTML_ATTACHMENTS` sets the default.
+  - **PDF**: `pymupdf4llm` (when installed) keeps tables and headings and drops page headers/footers, without OCR; otherwise `pypdf`, now also without repeated first/last lines and page numbers. `[Page N]` markers kept. `PDF_CONVERTER`.
+  - **Word**: read in document order, so tables appear where they are in the text instead of at the end; headings, lists, bold and italics kept; merged cells shown once.
+  - Attachment chips say *as Markdown* (HTML: how much smaller); the tooltip gives the converter and sizes; the model is told the file was converted.
+- `requirements.txt`: `pymupdf4llm`, `markdownify`, `beautifulsoup4` (all optional).
+
 ## 2.27.2 — 2026-12-08
 
 ### Added

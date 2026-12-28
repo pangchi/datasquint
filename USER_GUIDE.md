@@ -111,9 +111,12 @@ The **Send** button waits until all uploads finish. Click a chip's **✕** to re
 | You can attach | Up to | The AI gets |
 |---|---|---|
 | CSV, TSV, Excel (.xlsx, .xlsm), Parquet, gzipped CSV (.csv.gz) | 1000 MB each | A table it can query, plus a short preview |
-| PDF, Word, text, code, JSON | 20 MB each | The text of the file |
+| PDF, Word, HTML | 20 MB each | The text as Markdown: headings, lists, links and tables kept |
+| Text, code, JSON | 20 MB each | The text of the file |
 | Images (JPG, PNG, GIF, WebP, BMP) | 20 MB each | The picture (if the model supports images) |
 | Zip files | 20 MB | Every supported file inside |
+
+PDF, Word and HTML files are tidied into Markdown before the AI sees them: web pages lose their code and keep their text (often 90% smaller, so cheaper and faster), and tables in PDFs and Word files stay tables, so *"what's the price on line 20?"* is answered from the right column. The file's chip says *as Markdown*. Want the AI to look at a web page's code instead? **Settings → Attached HTML files go to the AI as → HTML code.**
 
 Very long documents are trimmed, and very large requests are read in parts automatically. You'll see *Reading part 2 of 5…* while that happens.
 

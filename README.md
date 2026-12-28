@@ -1,6 +1,6 @@
 # Datasquint
 
-**Version 2.27.2** · [Changelog](CHANGELOG.md)
+**Version 2.28.0** · [Changelog](CHANGELOG.md)
 
 Ask questions about your PostgreSQL databases and your CSV and Excel files in plain language. Datasquint is a ChatGPT-style web app (Flask) that works with any OpenAI-compatible model: the model writes read-only SQL, the app runs it, and the model answers from the results. It can also read files you attach, from single documents to zipped projects.
 
@@ -188,11 +188,17 @@ Attach files with the paperclip, by dragging them onto the window, or by pasting
 | Type | Files | Sent to the model as |
 |---|---|---|
 | Images | JPG/JPEG, PNG, GIF, WebP, BMP | Images (needs a vision-capable model). BMP is converted to PNG. |
-| Documents | PDF, Word (.docx), TXT, MD | Text. Word tables are included. Scanned PDFs need OCR first. |
+| Documents | PDF, Word (.docx), HTML (.html, .htm), TXT, MD | **Markdown** (see below). Scanned PDFs need OCR first. |
 | Data | CSV, TSV, Excel (.xlsx, .xlsm), Parquet (.parquet), gzipped CSV/TSV (.csv.gz, .tsv.gz) | **SQL tables** the model queries (see [Querying CSV and Excel files](#querying-csv-and-excel-files)), plus a short preview. Without DuckDB installed: the full text, each Excel sheet as a CSV block. |
 | Data | JSON, YAML, XML | Text. |
-| Code | Python, JavaScript, HTML, CSS, C/C++, Java, Go, Rust and ~40 more, plus Dockerfile and Makefile | Text |
-| Archives | ZIP | Each file inside, handled by the rules above |
+| Code | Python, JavaScript, CSS, C/C++, Java, Go, Rust and ~40 more, plus Dockerfile and Makefile | Text |
+| Archives | ZIP | Each file inside, handled by the rules above (HTML inside a zip stays code) |
+
+**HTML, PDF and Word files are converted to Markdown** when attached (`docconvert.py`), because that's what the model reads best for the fewest tokens: headings, lists, links and tables are kept, the rest is dropped.
+- **HTML**: scripts, styles, embedded images, hidden parts and form plumbing are removed, then `markdownify` (with BeautifulSoup) writes Markdown; without them a built-in converter does. A typical web page shrinks by 80–99%. To ask about a page's *code* (layout, CSS, a broken form), choose **Settings → Attached HTML files go to the AI as → HTML code** (per browser; `HTML_ATTACHMENTS=code` sets the default).
+- **PDF**: `pymupdf4llm` keeps tables as Markdown tables and headings as headings, and drops page headers and footers; without it, `pypdf` gives plain text per page, with repeated first/last lines and page numbers removed. Both keep `[Page N]` markers. `PDF_CONVERTER=pypdf` forces the simpler reader. Note: PyMuPDF is AGPL-licensed, which only matters if you hand Datasquint to others.
+- **Word**: read in document order, so tables appear where they are in the text (they used to come at the end), with headings, numbered and bulleted lists, bold and italics.
+- The attachment chip says *as Markdown* (for HTML, also how much smaller), its tooltip gives the converter and sizes, and the model is told the file was converted. Files attached before this version keep their old text.
 
 Other types are refused in the file picker and on the server. Change the list with `ALLOWED_EXTENSIONS`, or edit `IMAGE_EXTS`, `DOC_EXTS`, `TEXT_EXTS` and `DATA_EXTS` in `app.py`. `.csv.gz` and `.tsv.gz` count as one type; other `.gz` files are refused.
 
@@ -500,6 +506,8 @@ Settings go in `.env` (see `env.example`). Restart `python app.py` after changin
 | `MAX_SPLIT_TABLES` | `30` | If a sheet seems to hold more tables than this, it's loaded as one table instead |
 | `EXCEL_READER` | `calamine` | `calamine` (fast, ~1 GB per million-row sheet) or `openpyxl` (slow, low memory) |
 | `MAX_TEXT_CHARS` | `400000` | Text kept per file or zip |
+| `HTML_ATTACHMENTS` | `markdown` | Attached HTML: `markdown` (text, headings, links, tables) or `code` (the raw page). Each browser can choose in Settings |
+| `PDF_CONVERTER` | `auto` | `auto` uses `pymupdf4llm` when installed, else `pypdf`; `pypdf` forces the simple reader |
 | `ALLOWED_EXTENSIONS` | built-in list | Comma list that replaces the allowed types, e.g. `.png,.pdf,.csv` |
 | `ZIP_MAX_FILES` / `ZIP_MAX_TOTAL_MB` / `ZIP_MAX_IMAGES` | `300` / `100` / `10` | Zip limits |
 | `FILES_SQL_MEMORY` | `1GB` | Memory limit for SQL over attached CSV/Excel files; 2–4 GB for heavy joins or distinct counts on files over 1 GB |
@@ -562,7 +570,7 @@ Settings go in `.env` (see `env.example`). Restart `python app.py` after changin
 
 ### Dependencies
 
-`flask`, `openai` and `python-dotenv` are required. `truststore` lets Datasquint trust the system's HTTPS certificates (company networks). The rest each enable one feature, and the app explains what to install if one is missing: `psycopg[binary]` (PostgreSQL), `duckdb` (SQL over CSV/Excel files), `python-calamine` (fast Excel loading), `cryptography` (saved connections), `paramiko` (SSH), `pypdf` (PDF), `python-docx` (Word), `openpyxl` (Excel), `Pillow` (BMP), `selenium` (Browser).
+`flask`, `openai` and `python-dotenv` are required. `truststore` lets Datasquint trust the system's HTTPS certificates (company networks). The rest each enable one feature, and the app explains what to install if one is missing: `psycopg[binary]` (PostgreSQL), `duckdb` (SQL over CSV/Excel files), `python-calamine` (fast Excel loading), `cryptography` (saved connections), `paramiko` (SSH), `pypdf` (PDF), `pymupdf4llm` (PDF to Markdown with tables), `markdownify` + `beautifulsoup4` (HTML to Markdown), `python-docx` (Word), `openpyxl` (Excel), `Pillow` (BMP), `selenium` (Browser).
 
 ## Error log
 

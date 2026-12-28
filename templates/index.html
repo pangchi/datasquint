@@ -704,6 +704,12 @@ ol.steps time{color:var(--muted);font-variant-numeric:tabular-nums;margin-right:
   <label class="check"><input type="checkbox" id="autoClick"> Auto-click: let the model click, type and navigate in the browser without asking</label>
   <div style="font-size:12px;color:var(--muted);margin-top:4px">Reading the page never asks. Off: each click, typing or page change shows an Allow button first. <span id="brStepsNote"></span></div>
   <label class="check"><input type="checkbox" id="excelNote"> Remind me that Excel data may not be exact (CSV preferred)</label>
+  <label for="htmlMode">Attached HTML files go to the AI as</label>
+  <select id="htmlMode" class="full">
+    <option value="">Markdown: the page's text, headings, links and tables (much smaller)</option>
+    <option value="code">HTML code: everything, for questions about the page's code or layout</option>
+  </select>
+  <div style="font-size:12px;color:var(--muted);margin-top:4px">PDF and Word files are always sent as Markdown, so tables stay tables. Applies to files attached from now on.</div>
   <div id="updWrap" hidden>
     <label>Updates</label>
     <div class="updbox" id="updBox">
@@ -874,6 +880,7 @@ function addFiles(files){
 function uploadOne(item){
   // XMLHttpRequest rather than fetch, because only XHR reports upload progress
   const fd = new FormData(); fd.append("file", item.file);
+  if (state.settings?.htmlMode) fd.append("html_mode", state.settings.htmlMode);   // HTML as Markdown (default) or as code
   const xhr = new XMLHttpRequest(); item.xhr = xhr;
   item.progress = 0;
   xhr.upload.onprogress = e => {
@@ -907,8 +914,9 @@ function renderPending(){
     const c = document.createElement("div");
     c.className = "chip" + (p.status === "error" ? " err" : "") + (p.status === "ready" && tableIssue(p.meta) ? " warn" : ""); c.dataset.key = p.key;
     if (p.status === "ready" && tableIssue(p.meta)) c.title = tableIssue(p.meta);
+    else if (p.status === "ready" && p.meta.conversion) c.title = convTitle(p.meta);
     const status = p.status === "uploading" ? uploadStatus(p) : p.status === "error" ? p.error
-      : fmtSize(p.meta.size) + tableNote(p.meta) + (p.meta.stats ? ` · ${p.meta.stats.files} files` + (p.meta.stats.skipped ? `, ${p.meta.stats.skipped} skipped` : "") : "")
+      : fmtSize(p.meta.size) + tableNote(p.meta) + convNote(p.meta) + (p.meta.stats ? ` · ${p.meta.stats.files} files` + (p.meta.stats.skipped ? `, ${p.meta.stats.skipped} skipped` : "") : "")
         + (p.meta.stats?.trimmed ? ` · ${p.meta.stats.trimmed} trimmed` : p.meta.truncated ? " · truncated" : "");
     c.innerHTML = (p.preview ? `<img src="${p.preview}" alt="">` : `<div class="ficon">${esc(extOf(p.file.name))}</div>`)
       + `<div class="meta"><b>${esc(p.file.name)}</b><small>${esc(status)}</small></div><button title="Remove" aria-label="Remove">✕</button>`;
@@ -934,7 +942,7 @@ function attachmentsEl(atts, onRemove){
       img.onerror = () => img.replaceWith(document.createTextNode(a.name + " (unavailable)"));
       link.appendChild(img);
     }
-    else link.innerHTML = `<div class="chip${tableIssue(a) ? " warn" : ""}" title="${esc(tableIssue(a))}"><div class="ficon">${esc(extOf(a.name))}</div><div class="meta"><b>${esc(a.name)}</b><small>${fmtSize(a.size)}${esc(tableNote(a))}${a.stats ? " · " + a.stats.files + " files" : ""}</small></div></div>`;
+    else link.innerHTML = `<div class="chip${tableIssue(a) ? " warn" : ""}" title="${esc(tableIssue(a) || convTitle(a))}"><div class="ficon">${esc(extOf(a.name))}</div><div class="meta"><b>${esc(a.name)}</b><small>${fmtSize(a.size)}${esc(tableNote(a))}${esc(convNote(a))}${a.stats ? " · " + a.stats.files + " files" : ""}</small></div></div>`;
     if (!onRemove) { w.appendChild(link); return; }
     const box = document.createElement("span"); box.className = "att"; box.appendChild(link);
     const rm = document.createElement("button"); rm.className = "rm"; rm.type = "button"; rm.textContent = "✕";
@@ -1630,6 +1638,16 @@ function tableIssue(x){
   if (x?.table_error) return `Read as text, not loaded as a table: ${x.table_error}`;
   if (x?.warnings?.length) return `Loaded, with notes:\n• ${x.warnings.join("\n• ")}`;
   return "";
+}
+// HTML, PDF and Word files go to the AI as Markdown: say so, and how much smaller an HTML page became
+function convNote(x){
+  const c = x?.conversion; if (!c || c.to !== "markdown") return "";
+  if (c.from_chars > 0 && c.chars < c.from_chars) return ` · as Markdown, ${Math.round(100 - 100 * c.chars / c.from_chars)}% smaller`;
+  return " · as Markdown";
+}
+function convTitle(x){
+  const c = x?.conversion; if (!c) return "";
+  return `Sent to the AI as Markdown (converted by ${c.by})` + (c.from_chars ? `: ${c.from_chars.toLocaleString()} → ${c.chars.toLocaleString()} characters` : `: ${c.chars.toLocaleString()} characters`);
 }
 function tableNote(x){
   if (x?.table_error) return " · ⚠ read as text, not a table";
@@ -2730,7 +2748,7 @@ function markTemp() {
   });
 }
 $("#temp").addEventListener("input", markTemp);
-$("#openSettings").onclick = () => { themeDraft = { ...theme }; applyTheme(themeDraft); $("#sysPrompt").value = state.settings.system; $("#temp").value = state.settings.temperature; markTemp(); $("#autoRun").checked = !!state.settings.autoRun; $("#autoClick").checked = !!state.settings.autoClick; $("#brStepsNote").textContent = BROWSER_STEP_LIMIT ? `Browser steps pause after ${BROWSER_STEP_LIMIT} in a row so you can check in; one press of Allow lets it do another ${BROWSER_STEP_LIMIT}.` : "Browser steps never pause (BROWSER_MAX_STEPS=0)."; $("#excelNote").checked = !state.settings.hideExcelNote; dlg.showModal(); loadUsage(); loadUpdate(); };
+$("#openSettings").onclick = () => { themeDraft = { ...theme }; applyTheme(themeDraft); $("#sysPrompt").value = state.settings.system; $("#temp").value = state.settings.temperature; markTemp(); $("#autoRun").checked = !!state.settings.autoRun; $("#autoClick").checked = !!state.settings.autoClick; $("#brStepsNote").textContent = BROWSER_STEP_LIMIT ? `Browser steps pause after ${BROWSER_STEP_LIMIT} in a row so you can check in; one press of Allow lets it do another ${BROWSER_STEP_LIMIT}.` : "Browser steps never pause (BROWSER_MAX_STEPS=0)."; $("#htmlMode").value = state.settings.htmlMode || ""; $("#excelNote").checked = !state.settings.hideExcelNote; dlg.showModal(); loadUsage(); loadUpdate(); };
 /* Updates from GitHub (UPDATES in .env: on, check or off) */
 let upd = null;
 function showUpdate(u){
@@ -2851,6 +2869,7 @@ $("#saveSettings").onclick = () => {
   state.settings.autoRun = $("#autoRun").checked;
   state.settings.autoClick = $("#autoClick").checked;
   state.settings.hideExcelNote = !$("#excelNote").checked;
+  state.settings.htmlMode = $("#htmlMode").value;
   if (themeDraft) { theme = themeDraft; themeDraft = null; saveTheme(theme); }
   save(); dlg.close();
 };
