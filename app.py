@@ -12,7 +12,7 @@ Configure with environment variables (or a .env file):
     MAX_TABLE_UPLOAD_MB - per-file limit for CSV/TSV/Excel loaded as SQL tables (default 200)
     MAX_TEXT_CHARS   - max characters of text sent per file or zip (default 400000, ~100k tokens)
     MAX_SEND_CHARS   - max characters per request; larger sends are split into parts (default 100000)
-    PART_NOTE_TOKENS - max tokens for the notes taken from each part (default 2000)
+    PART_NOTE_TOKENS - max tokens for the notes taken from each part (default 6000; thinking models need room)
     ZIP_MAX_FILES    - max files read from one .zip (default 300)
     ZIP_MAX_TOTAL_MB - max total uncompressed size of one .zip (default 100)
     ZIP_MAX_IMAGES   - max images sent from one .zip (default 10)
@@ -34,6 +34,7 @@ import stat
 import sys
 import threading
 import time
+import urllib.parse
 import uuid
 import zipfile
 import posixpath
@@ -76,7 +77,7 @@ MAX_UPLOAD_MB = int(os.getenv("MAX_UPLOAD_MB", 20))
 MAX_TABLE_UPLOAD_MB = int(os.getenv("MAX_TABLE_UPLOAD_MB", 1000)) if filesql.available() else MAX_UPLOAD_MB
 MAX_TEXT_CHARS = int(os.getenv("MAX_TEXT_CHARS", 400_000))   # ~100k tokens
 MAX_SEND_CHARS = int(os.getenv("MAX_SEND_CHARS", 100_000))      # per request to the API
-PART_NOTE_TOKENS = int(os.getenv("PART_NOTE_TOKENS", 2000))     # max reply length for each part's notes
+PART_NOTE_TOKENS = int(os.getenv("PART_NOTE_TOKENS", 6000))     # max reply length for each part's notes
 ZIP_MAX_FILES = int(os.getenv("ZIP_MAX_FILES", 300))
 ZIP_MAX_TOTAL_MB = int(os.getenv("ZIP_MAX_TOTAL_MB", 100))
 ZIP_MAX_IMAGES = int(os.getenv("ZIP_MAX_IMAGES", 10))
@@ -665,7 +666,7 @@ def list_files():
         if meta:
             uploaded = meta.get("uploaded") or os.path.getmtime(os.path.join(folder, "meta.json"))
             out.append({"id": fid, "name": meta["name"], "kind": meta["kind"], "size": meta.get("size", 0),
-                        "disk": disk, "uploaded": uploaded, "stats": meta.get("stats"),
+                        "disk": disk, "uploaded": uploaded, "stats": meta.get("stats"), "conversion": meta.get("conversion"),
                         "tables": [{"rows": t["rows"], "columns": len(t["columns"]), "sheet": t["sheet"]}
                                    for t in meta.get("tables") or []]})
         else:  # an upload that never finished, or a delete that couldn't remove everything
@@ -780,6 +781,26 @@ def get_file(fid):
         abort(404)
     return send_from_directory(os.path.join(UPLOAD_DIR, fid), meta["file"], mimetype=meta["mime"],
                                download_name=meta["name"])
+
+
+@app.get("/files/<fid>/text")
+def get_file_text(fid):
+    """The text the AI gets for a file (the Markdown for HTML, PDF and Word files): JSON {name, kind, text,
+    conversion, truncated, chars}, or ?download=1 for a .md file."""
+    meta = load_meta(fid)
+    path = os.path.join(UPLOAD_DIR, fid, "extracted.txt") if meta else None
+    if not meta or not os.path.isfile(path):
+        abort(404)
+    with open(path, encoding="utf-8") as fh:
+        text = fh.read()
+    if request.args.get("download"):
+        base = os.path.splitext(meta["name"])[0] or "file"
+        ext = ".md" if meta.get("conversion") or meta["name"].lower().endswith(".md") else ".txt"
+        return Response(text, mimetype="text/markdown" if ext == ".md" else "text/plain",
+                        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{urllib.parse.quote(base + ext)}"})
+    return jsonify(name=meta["name"], kind=meta["kind"], text=text, conversion=meta.get("conversion"),
+                   truncated=bool(meta.get("truncated")), chars=meta.get("chars") or len(text),
+                   tables=bool(meta.get("tables")))
 
 
 def chat_file_ids(raw):

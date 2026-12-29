@@ -8,6 +8,14 @@ All notable changes to Datasquint (called pgPeek up to 1.4.0). Versions follow `
 
 The version is set in `version.py`. It's shown at the bottom of the sidebar and on the Help page, returned by `/api/version`, and recorded in chat exports.
 
+## 2.28.3 — 2026-12-29
+
+### Added
+- **View Markdown**: on an attachment (before sending, in the chat, and in **Storage**), opens exactly what the AI receives from the file, as a formatted **Preview** or the **Markdown** source, with **Find**, **Copy** and **Download .md**, and its size in characters and about how many tokens. Other text attachments get **View text**. Offline (no Markdown libraries) it shows the source only, never raw HTML. `GET /files/<id>/text`.
+
+### Changed
+- `PART_NOTE_TOKENS` defaults to **6000** (was 2000), leaving room for thinking models' reasoning when long files are read in parts.
+
 ## 2.28.2 — 2026-12-29
 
 ### Fixed

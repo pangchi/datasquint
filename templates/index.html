@@ -322,6 +322,21 @@ textarea{flex:1;border:0;outline:0;resize:none;background:none;max-height:40vh;p
   border:2px solid var(--line);border-top-color:var(--accent);animation:dsspin .8s linear infinite}
 @keyframes dsspin{to{transform:rotate(360deg)}}
 @media (prefers-reduced-motion: reduce){ #pending .chip.working .ficon::after{animation-duration:2.4s} }
+#mdDlg{width:min(980px,94vw);max-width:none}
+#mdDlg [hidden]{display:none !important}
+#mdDlg #mdDownload{text-decoration:none;color:inherit}
+#mdDlg .mdbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px;font-size:12.5px;color:var(--muted)}
+#mdDlg .mdbar #mdInfo{flex:1;min-width:200px}
+#mdDlg .seg{display:inline-flex;border:1px solid var(--line);border-radius:7px;overflow:hidden}
+#mdDlg .seg button{background:none;border:0;padding:4px 10px;font:inherit;font-size:12.5px;color:var(--ink);cursor:pointer}
+#mdDlg .seg button[aria-selected=true]{background:var(--accent);color:var(--accent-ink)}
+#mdDlg #mdFind{width:160px;padding:4px 8px;border:1px solid var(--line);border-radius:7px;background:var(--bg);color:var(--ink);font:inherit}
+#mdDlg .mdview,#mdDlg .mdsrc{height:min(66vh,760px);overflow:auto;border:1px solid var(--line);border-radius:8px;padding:12px 16px;margin:0;background:var(--bg)}
+#mdDlg .mdsrc{font:12.5px/1.5 var(--mono);white-space:pre-wrap;word-break:break-word}
+#mdDlg .mdview table{border-collapse:collapse;margin:8px 0;font-size:13px}
+#mdDlg .mdview th,#mdDlg .mdview td{border:1px solid var(--line);padding:3px 8px;text-align:left;vertical-align:top}
+#mdDlg mark.qhit.now{outline:2px solid #e0a800}
+.chip .mdlink{background:none;border:0;padding:0;margin-left:6px;font:inherit;font-size:inherit;color:var(--accent);cursor:pointer;text-decoration:underline}
 .pwwrap{position:relative;display:block}
 .pwwrap input{padding-right:34px !important}
 .pwwrap .peek{position:absolute;right:4px;top:50%;transform:translateY(-50%);background:none;border:0;padding:4px;border-radius:4px;cursor:pointer;color:var(--muted);line-height:0}
@@ -693,6 +708,24 @@ ol.steps time{color:var(--muted);font-variant-numeric:tabular-nums;margin-right:
     <div class="tbmain" id="tbMain"></div>
   </div>
 </dialog>
+<dialog id="mdDlg" aria-labelledby="mdH">
+  <h2 id="mdH">Text sent to the AI</h2>
+  <div class="mdbar">
+    <span id="mdInfo"></span>
+    <span class="seg" role="tablist">
+      <button type="button" role="tab" id="mdPrevBtn" aria-selected="true">Preview</button>
+      <button type="button" role="tab" id="mdSrcBtn" aria-selected="false">Markdown</button>
+    </span>
+    <input type="search" id="mdFind" placeholder="Find" aria-label="Find in this text">
+  </div>
+  <div id="mdView" class="mdview msg"></div>
+  <pre id="mdSrc" class="mdsrc" hidden></pre>
+  <div class="row">
+    <button class="btn left" id="mdCopy" type="button">Copy</button>
+    <a class="btn" id="mdDownload" href="#" download>Download .md</a>
+    <button class="btn primary" id="mdClose" type="button">Close</button>
+  </div>
+</dialog>
 <dialog id="storageDlg">
   <h2>Storage</h2>
   <div class="stbar">
@@ -973,7 +1006,8 @@ function renderPending(){
         + (p.meta.stats?.trimmed ? ` · ${p.meta.stats.trimmed} trimmed` : p.meta.truncated ? " · truncated" : "");
     c.innerHTML = (p.preview ? `<img src="${p.preview}" alt="">` : `<div class="ficon">${esc(extOf(p.file.name))}</div>`)
       + `<div class="meta"><b>${esc(p.file.name)}</b><small>${esc(status)}</small></div><button title="Remove" aria-label="Remove">✕</button>`;
-    c.querySelector("button").onclick = () => { p.xhr?.abort(); pending = pending.filter(x => x !== p); if (p.preview) URL.revokeObjectURL(p.preview); renderPending(); };
+    if (p.status === "ready" && viewable(p.meta)) c.querySelector("small").appendChild(mdLink(p.meta));
+    c.querySelector(":scope > button").onclick = () => { p.xhr?.abort(); pending = pending.filter(x => x !== p); if (p.preview) URL.revokeObjectURL(p.preview); renderPending(); };
     box.appendChild(c);
   });
   // Excel reminder: what the app reads from a workbook can differ from what Excel shows
@@ -996,6 +1030,7 @@ function attachmentsEl(atts, onRemove){
       link.appendChild(img);
     }
     else link.innerHTML = `<div class="chip${tableIssue(a) ? " warn" : ""}" title="${esc(tableIssue(a) || convTitle(a))}"><div class="ficon">${esc(extOf(a.name))}</div><div class="meta"><b>${esc(a.name)}</b><small>${fmtSize(a.size)}${esc(tableNote(a))}${esc(convNote(a))}${a.stats ? " · " + a.stats.files + " files" : ""}</small></div></div>`;
+    if (a.kind !== "image" && viewable(a)) link.querySelector("small")?.appendChild(mdLink(a));
     if (!onRemove) { w.appendChild(link); return; }
     const box = document.createElement("span"); box.className = "att"; box.appendChild(link);
     const rm = document.createElement("button"); rm.className = "rm"; rm.type = "button"; rm.textContent = "✕";
@@ -1492,6 +1527,83 @@ $("#aiRetry").onclick = async () => {
   await checkAI(true);
   b.disabled = false; b.textContent = "Retry";
 };
+
+/* ---------- what the AI reads from a file (the Markdown of HTML, PDF and Word files) ---------- */
+const MD_PREVIEW_MAX = 300000;      // longer texts open in the Markdown view: drawing them as a page is slow
+async function viewText(id, name){
+  const dlg = $("#mdDlg");
+  $("#mdInfo").textContent = "Loading…"; $("#mdView").innerHTML = ""; $("#mdSrc").textContent = ""; $("#mdFind").value = "";
+  dlg.showModal();
+  let r; try { r = await api("/files/" + id + "/text"); } catch (e) { r = { error: "Couldn't load it." }; }
+  if (!r || r.error || typeof r.text !== "string") { $("#mdInfo").textContent = r?.error || "This file has no text."; return; }
+  const c = r.conversion;
+  $("#mdH").textContent = c ? `Markdown made from ${r.name}` : `Text of ${r.name}`;
+  $("#mdInfo").textContent = (c ? `Converted by ${c.by}` + (c.from_chars ? ` from ${c.from_chars.toLocaleString()} characters` : "") + " · " : "")
+    + `${r.text.length.toLocaleString()} characters, about ${Math.round(r.text.length / 4).toLocaleString()} tokens`
+    + (r.truncated ? " · cut at MAX_TEXT_CHARS" : "") + (r.tables ? " · first lines only (the AI queries the table with SQL)" : "")
+    + " · this is exactly what the AI receives";
+  $("#mdSrc").textContent = r.text;
+  // the page view needs the sanitiser: without it (offline), show the Markdown only, never raw HTML
+  const canPreview = !!(window.marked && window.DOMPurify) && r.text.length <= MD_PREVIEW_MAX;
+  if (canPreview) $("#mdView").innerHTML = md(r.text);
+  $("#mdPrevBtn").disabled = !canPreview;
+  $("#mdPrevBtn").title = canPreview ? "" : r.text.length > MD_PREVIEW_MAX ? "Too long to show as a page; see the Markdown" : "The page view needs the Markdown library, which couldn't load";
+  showMdTab(canPreview ? "preview" : "src");
+  const dl = $("#mdDownload"); dl.href = "/files/" + id + "/text?download=1";
+  dl.textContent = c || /\.md$/i.test(r.name) ? "Download .md" : "Download .txt";
+}
+function showMdTab(which){
+  const prev = which === "preview";
+  $("#mdView").hidden = !prev; $("#mdSrc").hidden = prev;
+  $("#mdPrevBtn").setAttribute("aria-selected", String(prev)); $("#mdSrcBtn").setAttribute("aria-selected", String(!prev));
+  if ($("#mdFind").value.trim()) mdFind(true);
+}
+$("#mdPrevBtn").onclick = () => showMdTab("preview");
+$("#mdSrcBtn").onclick = () => showMdTab("src");
+$("#mdClose").onclick = () => $("#mdDlg").close();
+$("#mdCopy").onclick = () => {
+  const t = $("#mdSrc").textContent, b = $("#mdCopy");
+  const done = () => { b.textContent = "Copied"; setTimeout(() => b.textContent = "Copy", 1200); };
+  if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(t).then(done, () => {});
+  else { const r = document.createRange(); r.selectNodeContents($("#mdSrc")); $("#mdSrc").hidden = false;
+    const s = getSelection(); s.removeAllRanges(); s.addRange(r); try { document.execCommand("copy"); done(); } catch (e) {} }
+};
+// Find: highlight every match in the visible view and jump between them with Enter
+let mdHits = [], mdAt = -1;
+function mdFind(keep){
+  const q = $("#mdFind").value.trim(), box = $("#mdView").hidden ? $("#mdSrc") : $("#mdView");
+  document.querySelectorAll("#mdDlg mark.qhit").forEach(m => m.replaceWith(document.createTextNode(m.textContent)));
+  $("#mdView").normalize(); $("#mdSrc").normalize();
+  mdHits = []; mdAt = -1;
+  if (!q) return;
+  const re = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi");
+  const w = document.createTreeWalker(box, NodeFilter.SHOW_TEXT), nodes = [];
+  while (w.nextNode()) nodes.push(w.currentNode);
+  nodes.forEach(n => {
+    const t = n.nodeValue; re.lastIndex = 0; if (!re.test(t)) return;
+    const f = document.createDocumentFragment(); let last = 0, m; re.lastIndex = 0;
+    while ((m = re.exec(t))) { f.append(t.slice(last, m.index)); const mk = document.createElement("mark"); mk.className = "qhit"; mk.textContent = m[0]; f.append(mk); mdHits.push(mk); last = m.index + m[0].length; }
+    f.append(t.slice(last)); n.replaceWith(f);
+  });
+  if (mdHits.length) mdNext();
+}
+function mdNext(){
+  if (!mdHits.length) return;
+  mdHits[mdAt]?.classList.remove("now");
+  mdAt = (mdAt + 1) % mdHits.length;
+  mdHits[mdAt].classList.add("now"); mdHits[mdAt].scrollIntoView({ block: "center" });
+}
+{ let t; $("#mdFind").addEventListener("input", () => { clearTimeout(t); t = setTimeout(() => mdFind(), 250); });
+  $("#mdFind").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); mdNext(); } if (e.key === "Escape" && $("#mdFind").value) { e.preventDefault(); e.stopPropagation(); $("#mdFind").value = ""; mdFind(); } }); }
+// a "View" link on attachments that the AI reads as text
+function viewable(x){ return x && (x.kind === "text" || x.kind === "zip") && x.id; }
+function mdLink(x){
+  const b = document.createElement("button"); b.type = "button"; b.className = "mdlink";
+  b.textContent = x.conversion ? "View Markdown" : "View text";
+  b.title = "See exactly what the AI reads from this file";
+  b.onclick = e => { e.preventDefault(); e.stopPropagation(); viewText(x.id, x.name); };
+  return b;
+}
 
 /* ---------- missing Python packages ---------- */
 // Shown when a package in requirements.txt isn't installed, or installing after an update failed (kept across the
@@ -2399,6 +2511,7 @@ function renderStorage(){
     cb.onchange = () => { cb.checked ? stSel.add(f.id) : stSel.delete(f.id); renderStorage(); };
     r.querySelector("b").textContent = f.name; r.querySelector("b").title = f.name;
     r.querySelector("small").textContent = f.processing || f.incomplete ? kind : `${kind} · ${fmtSize(f.size)} original`;
+    if (!f.processing && !f.incomplete && viewable(f)) { r.querySelector("small").append(" · "); r.querySelector("small").appendChild(mdLink(f)); }
     r.querySelector(".num").textContent = fmtSize(f.disk);
     r.querySelector(".dt").textContent = new Date(f.uploaded * 1000).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
     const use = r.querySelector(".use");
