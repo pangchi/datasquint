@@ -78,6 +78,12 @@ MAX_TABLE_UPLOAD_MB = int(os.getenv("MAX_TABLE_UPLOAD_MB", 1000)) if filesql.ava
 MAX_TEXT_CHARS = int(os.getenv("MAX_TEXT_CHARS", 400_000))   # ~100k tokens
 MAX_SEND_CHARS = int(os.getenv("MAX_SEND_CHARS", 100_000))      # per request to the API
 PART_NOTE_TOKENS = int(os.getenv("PART_NOTE_TOKENS", 6000))     # max reply length for each part's notes
+NOTE_TOKENS_MIN, NOTE_TOKENS_MAX = 500, 32000                    # what Settings may choose
+_note = threading.local()                                         # this request's notes length (Settings, else .env)
+
+
+def note_tokens():
+    return getattr(_note, "tokens", None) or PART_NOTE_TOKENS
 ZIP_MAX_FILES = int(os.getenv("ZIP_MAX_FILES", 300))
 ZIP_MAX_TOTAL_MB = int(os.getenv("ZIP_MAX_TOTAL_MB", 100))
 ZIP_MAX_IMAGES = int(os.getenv("ZIP_MAX_IMAGES", 10))
@@ -899,6 +905,20 @@ def shorten_result(text):
     return text[:OLD_RESULT_CHARS].rstrip() + f"\n… (older result shortened from {len(text):,} characters to save space)"
 
 
+def has_documents(raw, ftables=None):
+    """Does the chat carry document text from you (PDF, Word, HTML, text, zip), not counting tables queried with
+    SQL, browser/query results and screenshots?"""
+    for m in raw:
+        if m.get("role") != "user" or m.get("kind") in ("web", "sql"):
+            continue
+        for a in m.get("attachments") or []:
+            fid = a.get("id") if isinstance(a, dict) else a
+            meta = load_meta(fid) if isinstance(fid, str) else None
+            if meta and meta.get("kind") in ("text", "zip") and not (ftables and ftables.get(fid)) and not meta.get("tables"):
+                return True
+    return False
+
+
 def fit_history(messages, budget):
     """Leave out the oldest turns (never the system prompt or the latest message) until the request fits."""
     sys_msgs = [m for m in messages if m["role"] == "system"]
@@ -1094,7 +1114,8 @@ def app_screens():
 
 @app.get("/api/config")
 def config():
-    return jsonify(version=VERSION, default_model=DEFAULT_MODEL, system_prompt=SYSTEM_PROMPT, base_url=BASE_URL,
+    return jsonify(version=VERSION, default_model=DEFAULT_MODEL, system_prompt=SYSTEM_PROMPT, base_url=BASE_URL, part_note_tokens=PART_NOTE_TOKENS,
+                   note_tokens_min=NOTE_TOKENS_MIN, note_tokens_max=NOTE_TOKENS_MAX,
                    max_upload_mb=MAX_UPLOAD_MB, max_table_upload_mb=MAX_TABLE_UPLOAD_MB,
                    table_extensions=sorted(filesql.TABLE_EXTS) if filesql.available() else [], max_send_chars=MAX_SEND_CHARS, allowed_extensions=sorted(ALLOWED_EXTS),
                    special_names=sorted(SPECIAL_NAMES),
@@ -1166,7 +1187,7 @@ _THINK = re.compile(r"<think(?:ing)?>.*?(?:</think(?:ing)?>|$)", re.S | re.I)
 def complete(model, messages, temperature, tally, max_tokens=None):
     """One non-streamed reply (notes of a part, merged notes). Returns (text, finish_reason)."""
     r = client.chat.completions.create(model=model, messages=messages, temperature=temperature,
-                                       max_tokens=max_tokens or PART_NOTE_TOKENS)
+                                       max_tokens=max_tokens or note_tokens())
     choice = r.choices[0]
     raw = choice.message.content or ""
     # thinking models: their reasoning (in <think> tags) isn't notes, and only wastes the merge budget
@@ -1194,7 +1215,7 @@ def read_part(model, sys_msgs, history, question, chunk, k, n, temperature, tall
         yield {"status": f"Part {k} of {n} came back empty; asking again with more room…"}
         try:
             text, why = complete(model, sys_msgs + history + [{"role": "user", "content": prompt + "\n\n" + EMPTY_RETRY}],
-                                 temperature, tally, max_tokens=min(PART_NOTE_TOKENS * 4, 16000))
+                                 temperature, tally, max_tokens=min(note_tokens() * 4, max(16000, note_tokens())))
         except openai.BadRequestError as e:      # more room than the model allows: try the smaller pieces below
             clog.warning("%s: retry of part %s with more room refused: %s", model, k, str(e)[:200])
             text = ""
@@ -1272,7 +1293,7 @@ def split_send(model, raw, system, temperature, tally, ftables=None):
         where = ", ".join(missing)
         yield ndjson({"notice": f"The model returned nothing for part {where} of {n}, even after asking again and in "
                                 "smaller pieces, so the answer is missing that part. Try a smaller question about it, "
-                                "or raise PART_NOTE_TOKENS in .env (thinking models need more room)."})
+                                f"or raise Settings → Notes per part (now {note_tokens():,} tokens; thinking models need more room)."})
 
     final_overhead = len(system) + char_len(history) + len(question) + len(FINAL_PROMPT) + 100
     rounds = 0
@@ -1827,6 +1848,11 @@ def chat():
     raw = data.get("messages", [])
     model = data.get("model") or DEFAULT_MODEL
     temperature = float(data.get("temperature", 0.7))
+    try:                    # Settings → Notes per part; blank = PART_NOTE_TOKENS from .env
+        req_notes = int(data.get("note_tokens") or 0)
+    except (TypeError, ValueError):
+        req_notes = 0
+    req_notes = min(NOTE_TOKENS_MAX, max(NOTE_TOKENS_MIN, req_notes)) if req_notes else None
     system = (data.get("system") or "").strip()
 
     dbs = [d for d in (data.get("dbs") or []) if isinstance(d, str)]
@@ -1851,9 +1877,11 @@ def chat():
     if system:
         messages = [{"role": "system", "content": system}] + messages
     # Too big? When the bulk is earlier conversation (a long browsing or query session), leave out the oldest
-    # turns; split into parts only when the latest message itself carries large files.
+    # turns. When documents attached anywhere in the chat make it big, read them in parts instead (split_send),
+    # so follow-up questions about an earlier file still see the whole file.
     dropped = 0
-    if char_len(messages) > MAX_SEND_CHARS and char_len(messages[-1:]) + len(system) < MAX_SEND_CHARS * 0.8:
+    if char_len(messages) > MAX_SEND_CHARS and not has_documents(raw, ftables) \
+            and char_len(messages[-1:]) + len(system) < MAX_SEND_CHARS * 0.8:
         messages, dropped = fit_history(messages, MAX_SEND_CHARS)
         clog.info("Left out the %d oldest messages to keep the request under MAX_SEND_CHARS", dropped)
 
@@ -1881,7 +1909,11 @@ def chat():
                     size = char_len(messages)
                     yield from stream_completion(model, messages, temperature, tally)
             else:
-                yield from split_send(model, raw, system, temperature, tally, ftables)
+                _note.tokens = req_notes          # the generator runs in the response's thread
+                try:
+                    yield from split_send(model, raw, system, temperature, tally, ftables)
+                finally:
+                    _note.tokens = None
             yield ndjson({"usage": tally.as_dict()})
             yield ndjson({"done": True})
             clog.info("Reply from %s: %s chars sent, %.1f s, tokens %s in / %s out%s", model, f"{size:,}", time.time() - t0,

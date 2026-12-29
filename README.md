@@ -1,6 +1,6 @@
 # Datasquint
 
-**Version 2.28.3** · [Changelog](CHANGELOG.md)
+**Version 2.28.4** · [Changelog](CHANGELOG.md)
 
 Ask questions about your PostgreSQL databases and your CSV and Excel files in plain language. Datasquint is a ChatGPT-style web app (Flask) that works with any OpenAI-compatible model: the model writes read-only SQL, the app runs it, and the model answers from the results. It can also read files you attach, from single documents to zipped projects.
 
@@ -408,7 +408,7 @@ No single request to the model is larger than `MAX_SEND_CHARS` (default 100,000 
 1. The file text is split into parts that fit. Files are kept together where possible; large files are cut at line breaks into labelled sections.
 2. Each part is sent as its own request with your question, and the model writes notes on what's relevant.
    - **Empty notes** (common with thinking models such as Qwen3 or DeepSeek-R1, whose reasoning can use up the `PART_NOTE_TOKENS` reply length) are asked for again with four times the room (at most 16,000 tokens); still empty, the part is read in two halves. `<think>` reasoning is stripped from notes.
-   - If a part still gives nothing, its notes say so, the final answer is told to say which part is missing, and the page shows a notice naming the part. The default `PART_NOTE_TOKENS` of 6000 leaves room for thinking models' reasoning.
+   - If a part still gives nothing, its notes say so, the final answer is told to say which part is missing, and the page shows a notice naming the part. The default `PART_NOTE_TOKENS` of 6000 leaves room for thinking models' reasoning; **Settings → Notes per part (tokens)** changes it for one browser (500–32,000; blank = the server's default), sent with each request.
 3. A final request combines the notes, merging them in extra rounds if needed, and the answer streams back.
 
 The reply shows progress ("Reading part 2 of 5…") and afterwards "Read in N parts".
@@ -518,7 +518,7 @@ Settings go in `.env` (see `env.example`). Restart `python app.py` after changin
 | `MAX_SEND_CHARS` | `100000` | Largest single request to the model. Set it to about 3 × the model's context in tokens |
 | `TOOL_RESULTS_KEPT` | `4` | Browser and query results sent in full; older ones are shortened and their table previews left out |
 | `BROWSER_RESULT_CHARS` | `6000` | Most characters of extracted table rows shown to the model per result (the file has them all) |
-| `PART_NOTE_TOKENS` | `6000` | Length of each part's notes when splitting; room for thinking models' reasoning (an empty part is retried with 4×, up to 16,000) |
+| `PART_NOTE_TOKENS` | `6000` | Default length of each part's notes when splitting; room for thinking models' reasoning (an empty part is retried with 4×, up to 16,000). Each browser can override it in **Settings → Notes per part** (500–32,000) |
 | `UPLOAD_DIR` | `./uploads` | Where uploads are stored |
 
 **Server**

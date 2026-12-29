@@ -8,6 +8,14 @@ All notable changes to Datasquint (called pgPeek up to 1.4.0). Versions follow `
 
 The version is set in `version.py`. It's shown at the bottom of the sidebar and on the Help page, returned by `/api/version`, and recorded in chat exports.
 
+## 2.28.4 — 2026-12-29
+
+### Added
+- **Settings → Notes per part (tokens)**: how much the AI may write about each part when a long file is read in parts (500–32,000, per browser; blank = `PART_NOTE_TOKENS` on the server, 6000). Sent with each request; the missing-part notice now points here.
+
+### Fixed
+- Follow-up questions about a large file attached earlier in the chat lost the file: since 2.26.1 the oldest messages were left out to fit, including the one with the file. When the chat carries attached documents, they're read in parts again instead; leaving out old turns is kept for long browsing and query sessions.
+
 ## 2.28.3 — 2026-12-29
 
 ### Added

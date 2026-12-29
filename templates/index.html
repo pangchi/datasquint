@@ -763,6 +763,9 @@ ol.steps time{color:var(--muted);font-variant-numeric:tabular-nums;margin-right:
     <li data-lo="1.3" data-hi="2"><b>Above 1.2</b>: the AI may write broken SQL</li>
   </ul>
   <div style="font-size:12px;color:var(--muted);margin-top:2px">Totals stay exact at any setting: the database does the maths. Temperature changes which query the AI writes and how it words the answer.</div>
+  <label for="noteTokens">Notes per part (tokens), for files too long to send at once</label>
+  <input type="number" id="noteTokens" step="500" placeholder="6000  (server default)">
+  <div style="font-size:12px;color:var(--muted);margin-top:2px" id="noteHelp">Long files are read in parts and the AI writes notes on each. This is the most it may write per part. Thinking models (Qwen3, DeepSeek-R1…) use part of it to reason, so give them 6000 or more; a smaller number is faster and cheaper with ordinary models. Leave blank for the server's default.</div>
   <label class="check"><input type="checkbox" id="autoRun"> Run the model's SQL queries automatically</label>
   <div style="font-size:12px;color:var(--muted);margin-top:4px">Queries are always read-only. Auto-run stops after 5 queries in a row so you can check in.</div>
   <label class="check"><input type="checkbox" id="autoClick"> Auto-click: let the model click, type and navigate in the browser without asking</label>
@@ -1380,6 +1383,7 @@ async function send(text, atts, c = cur()){
       body: JSON.stringify({
         model: $("#model").value,
         temperature: state.settings.temperature,
+        note_tokens: state.settings.noteTokens || undefined,
         dbs: chatDbs(c),
         browser: !!(c.browser && brCfg.available), visual: !!(c.browser && brCfg.available && brVisual()), manual: brTrack(),
         system: state.settings.system,
@@ -1605,6 +1609,7 @@ function mdLink(x){
   return b;
 }
 
+let appCfg = {};   // /api/config, for settings shown outside init
 /* ---------- missing Python packages ---------- */
 // Shown when a package in requirements.txt isn't installed, or installing after an update failed (kept across the
 // restart): why, the exact command for the server, and Install again. Hidden with ✕ until something changes.
@@ -2978,7 +2983,9 @@ function markTemp() {
   });
 }
 $("#temp").addEventListener("input", markTemp);
-$("#openSettings").onclick = () => { themeDraft = { ...theme }; applyTheme(themeDraft); $("#sysPrompt").value = state.settings.system; $("#temp").value = state.settings.temperature; markTemp(); $("#autoRun").checked = !!state.settings.autoRun; $("#autoClick").checked = !!state.settings.autoClick; $("#brStepsNote").textContent = BROWSER_STEP_LIMIT ? `Browser steps pause after ${BROWSER_STEP_LIMIT} in a row so you can check in; one press of Allow lets it do another ${BROWSER_STEP_LIMIT}.` : "Browser steps never pause (BROWSER_MAX_STEPS=0)."; $("#htmlMode").value = state.settings.htmlMode || ""; $("#excelNote").checked = !state.settings.hideExcelNote; dlg.showModal(); loadUsage(); loadUpdate(); };
+$("#openSettings").onclick = () => { themeDraft = { ...theme }; applyTheme(themeDraft); $("#sysPrompt").value = state.settings.system; $("#temp").value = state.settings.temperature; markTemp(); $("#autoRun").checked = !!state.settings.autoRun; $("#autoClick").checked = !!state.settings.autoClick; $("#brStepsNote").textContent = BROWSER_STEP_LIMIT ? `Browser steps pause after ${BROWSER_STEP_LIMIT} in a row so you can check in; one press of Allow lets it do another ${BROWSER_STEP_LIMIT}.` : "Browser steps never pause (BROWSER_MAX_STEPS=0)."; $("#htmlMode").value = state.settings.htmlMode || ""; $("#noteTokens").value = state.settings.noteTokens || "";
+  $("#noteTokens").placeholder = `${(appCfg.part_note_tokens || 6000).toLocaleString().replace(/,/g, "")}  (server default)`;
+  $("#noteTokens").min = appCfg.note_tokens_min || 500; $("#noteTokens").max = appCfg.note_tokens_max || 32000; $("#excelNote").checked = !state.settings.hideExcelNote; dlg.showModal(); loadUsage(); loadUpdate(); };
 /* Updates from GitHub (UPDATES in .env: on, check or off) */
 let upd = null;
 function showUpdate(u){
@@ -3101,6 +3108,8 @@ $("#saveSettings").onclick = () => {
   state.settings.autoClick = $("#autoClick").checked;
   state.settings.hideExcelNote = !$("#excelNote").checked;
   state.settings.htmlMode = $("#htmlMode").value;
+  const nt = parseInt($("#noteTokens").value, 10);
+  state.settings.noteTokens = isNaN(nt) ? 0 : Math.min(appCfg.note_tokens_max || 32000, Math.max(appCfg.note_tokens_min || 500, nt));
   if (themeDraft) { theme = themeDraft; themeDraft = null; saveTheme(theme); }
   save(); dlg.close();
 };
@@ -3109,6 +3118,7 @@ $("#saveSettings").onclick = () => {
 (async function init(){
   if (window.innerWidth < 760) $("#sidebar").classList.add("hidden");
   const cfg = await fetch("/api/config").then(r => r.json()).catch(() => ({}));
+  appCfg = cfg;
   if (cfg.max_upload_mb) maxMB = maxTableMB = cfg.max_upload_mb;
   if (cfg.max_table_upload_mb) maxTableMB = cfg.max_table_upload_mb;
   if (Array.isArray(cfg.table_extensions)) tableExts = cfg.table_extensions;
