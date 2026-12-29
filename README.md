@@ -1,6 +1,6 @@
 # Datasquint
 
-**Version 2.28.0** · [Changelog](CHANGELOG.md)
+**Version 2.28.1** · [Changelog](CHANGELOG.md)
 
 Ask questions about your PostgreSQL databases and your CSV and Excel files in plain language. Datasquint is a ChatGPT-style web app (Flask) that works with any OpenAI-compatible model: the model writes read-only SQL, the app runs it, and the model answers from the results. It can also read files you attach, from single documents to zipped projects.
 
@@ -196,7 +196,8 @@ Attach files with the paperclip, by dragging them onto the window, or by pasting
 
 **HTML, PDF and Word files are converted to Markdown** when attached (`docconvert.py`), because that's what the model reads best for the fewest tokens: headings, lists, links and tables are kept, the rest is dropped.
 - **HTML**: scripts, styles, embedded images, hidden parts and form plumbing are removed, then `markdownify` (with BeautifulSoup) writes Markdown; without them a built-in converter does. A typical web page shrinks by 80–99%. To ask about a page's *code* (layout, CSS, a broken form), choose **Settings → Attached HTML files go to the AI as → HTML code** (per browser; `HTML_ATTACHMENTS=code` sets the default).
-- **PDF**: `pymupdf4llm` keeps tables as Markdown tables and headings as headings, and drops page headers and footers; without it, `pypdf` gives plain text per page, with repeated first/last lines and page numbers removed. Both keep `[Page N]` markers. `PDF_CONVERTER=pypdf` forces the simpler reader. Note: PyMuPDF is AGPL-licensed, which only matters if you hand Datasquint to others.
+- **PDF**: by default a fast PyMuPDF converter (a few milliseconds a page: a 180-page report in under a second) keeps headings, reading order and tables drawn with lines (most POs, datasheets and reports). `PDF_CONVERTER=pymupdf4llm` uses pymupdf4llm instead, which also finds tables without lines but takes about 0.2 s a page; `pypdf` gives plain text per page. All drop repeated page headers/footers and page numbers and keep `[Page N]` markers. Note: PyMuPDF is AGPL-licensed, which only matters if you hand Datasquint to others.
+- **Please wait**: while the server works on an attachment, its chip shows a turning ring, what it's doing (e.g. *Converting PDF to Markdown · page 41 of 180*, *Loading as an SQL table*, *Reading the zip archive · file 6 of 20*) and the seconds so far; **Send** waits for it. The page asks `GET /api/upload/progress/<token>` once a second.
 - **Word**: read in document order, so tables appear where they are in the text (they used to come at the end), with headings, numbered and bulleted lists, bold and italics.
 - The attachment chip says *as Markdown* (for HTML, also how much smaller), its tooltip gives the converter and sizes, and the model is told the file was converted. Files attached before this version keep their old text.
 
@@ -507,7 +508,7 @@ Settings go in `.env` (see `env.example`). Restart `python app.py` after changin
 | `EXCEL_READER` | `calamine` | `calamine` (fast, ~1 GB per million-row sheet) or `openpyxl` (slow, low memory) |
 | `MAX_TEXT_CHARS` | `400000` | Text kept per file or zip |
 | `HTML_ATTACHMENTS` | `markdown` | Attached HTML: `markdown` (text, headings, links, tables) or `code` (the raw page). Each browser can choose in Settings |
-| `PDF_CONVERTER` | `auto` | `auto` uses `pymupdf4llm` when installed, else `pypdf`; `pypdf` forces the simple reader |
+| `PDF_CONVERTER` | `auto` | `auto`: the fast PyMuPDF converter (tables with lines), else `pymupdf4llm`, else `pypdf`. `pymupdf4llm`: also tables without lines, ~0.2 s a page. `pypdf`: plain text |
 | `ALLOWED_EXTENSIONS` | built-in list | Comma list that replaces the allowed types, e.g. `.png,.pdf,.csv` |
 | `ZIP_MAX_FILES` / `ZIP_MAX_TOTAL_MB` / `ZIP_MAX_IMAGES` | `300` / `100` / `10` | Zip limits |
 | `FILES_SQL_MEMORY` | `1GB` | Memory limit for SQL over attached CSV/Excel files; 2–4 GB for heavy joins or distinct counts on files over 1 GB |

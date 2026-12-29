@@ -302,6 +302,12 @@ textarea{flex:1;border:0;outline:0;resize:none;background:none;max-height:40vh;p
 .sqlnote{padding:6px 12px;color:var(--muted)}
 .check{display:flex;align-items:center;gap:8px;margin-top:14px;font-size:14px;color:var(--ink)}
 .grid2{display:grid;grid-template-columns:2fr 1fr;gap:0 10px}
+/* an attachment the server is still working on: a turning ring on its icon */
+#pending .chip.working .ficon{position:relative;color:transparent}
+#pending .chip.working .ficon::after{content:"";position:absolute;inset:0;margin:auto;width:16px;height:16px;border-radius:50%;
+  border:2px solid var(--line);border-top-color:var(--accent);animation:dsspin .8s linear infinite}
+@keyframes dsspin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion: reduce){ #pending .chip.working .ficon::after{animation-duration:2.4s} }
 .pwwrap{position:relative;display:block}
 .pwwrap input{padding-right:34px !important}
 .pwwrap .peek{position:absolute;right:4px;top:50%;transform:translateY(-50%);background:none;border:0;padding:4px;border-radius:4px;cursor:pointer;color:var(--muted);line-height:0}
@@ -881,6 +887,9 @@ function uploadOne(item){
   // XMLHttpRequest rather than fetch, because only XHR reports upload progress
   const fd = new FormData(); fd.append("file", item.file);
   if (state.settings?.htmlMode) fd.append("html_mode", state.settings.htmlMode);   // HTML as Markdown (default) or as code
+  // a token so the page can ask the server how far it has got once the file is sent (converting, loading a table)
+  item.token = Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+  fd.append("progress", item.token);
   const xhr = new XMLHttpRequest(); item.xhr = xhr;
   item.progress = 0;
   xhr.upload.onprogress = e => {
@@ -888,31 +897,50 @@ function uploadOne(item){
     const pct = Math.floor(e.loaded / e.total * 100);
     if (pct !== item.progress) { item.progress = pct; updateChipStatus(item); }
   };
-  xhr.upload.onload = () => { item.progress = 100; updateChipStatus(item); };
-  const fail = msg => { item.status = "error"; item.error = msg; item.xhr = null; renderPending(); };
+  xhr.upload.onload = () => { item.progress = 100; item.sentAt = Date.now(); watchProgress(item); updateChipStatus(item); };
+  const fail = msg => { stopWatch(item); item.status = "error"; item.error = msg; item.xhr = null; renderPending(); };
   xhr.onload = () => {
+    stopWatch(item);
     let j = null; try { j = JSON.parse(xhr.responseText); } catch {}
     if (xhr.status >= 200 && xhr.status < 300 && j && !j.error) { item.meta = j; item.status = "ready"; item.xhr = null; renderPending();
       if (j.table_error) notify(`${j.name} was read as text, not loaded as a table: ${j.table_error}`, true); }
     else fail(j?.error || `Upload failed (${xhr.status})`);
   };
   xhr.onerror = () => fail("Upload failed: couldn't reach the server");
-  xhr.onabort = () => { item.xhr = null; };
+  xhr.onabort = () => { stopWatch(item); item.xhr = null; };
   xhr.open("POST", "/api/upload"); xhr.send(fd);
 }
 function uploadStatus(p){
   if (p.progress < 100) return `Uploading ${p.progress || 0}%`;
-  return p.table ? "Loading table…" : "Processing…";
+  const secs = p.sentAt ? Math.floor((Date.now() - p.sentAt) / 1000) : 0;
+  const s = p.server || {};
+  let msg = s.stage || (p.table ? "Loading table" : "Processing");
+  if (s.total) msg += ` · ${/pdf/i.test(s.stage) ? "page" : "file"} ${Math.min(s.done + 1, s.total)} of ${s.total}`;
+  return msg + "…" + (secs >= 2 ? ` ${secs}s` : "") + (secs >= 20 ? " · please wait" : "");
 }
+// While the server works on a sent file, ask it what it's doing every second and keep the chip's timer going.
+function watchProgress(item){
+  stopWatch(item);
+  item.watch = setInterval(async () => {
+    if (item.status !== "uploading") return stopWatch(item);
+    try {
+      const r = await fetch("/api/upload/progress/" + item.token);
+      if (r.ok) item.server = await r.json();
+    } catch (e) {}
+    updateChipStatus(item);
+  }, 1000);
+}
+function stopWatch(item){ if (item.watch) { clearInterval(item.watch); item.watch = null; } }
 function updateChipStatus(p){
   const el = document.querySelector(`#pending .chip[data-key="${p.key}"] small`);
-  if (el) el.textContent = uploadStatus(p); else renderPending();
+  if (el) { el.textContent = uploadStatus(p); el.closest(".chip").classList.toggle("working", p.status === "uploading" && p.progress >= 100); }
+  else renderPending();
 }
 function renderPending(){
   const box = $("#pending"); box.innerHTML = "";
   pending.forEach(p => {
     const c = document.createElement("div");
-    c.className = "chip" + (p.status === "error" ? " err" : "") + (p.status === "ready" && tableIssue(p.meta) ? " warn" : ""); c.dataset.key = p.key;
+    c.className = "chip" + (p.status === "uploading" && p.progress >= 100 ? " working" : "") + (p.status === "error" ? " err" : "") + (p.status === "ready" && tableIssue(p.meta) ? " warn" : ""); c.dataset.key = p.key;
     if (p.status === "ready" && tableIssue(p.meta)) c.title = tableIssue(p.meta);
     else if (p.status === "ready" && p.meta.conversion) c.title = convTitle(p.meta);
     const status = p.status === "uploading" ? uploadStatus(p) : p.status === "error" ? p.error
@@ -2012,6 +2040,7 @@ function updateSend(){
   const uploading = pending.some(p => p.status === "uploading");
   const ready = pending.some(p => p.status === "ready");
   $("#send").disabled = uploading || (!$("#input").value.trim() && !ready);
+  $("#send").title = uploading ? "Waiting for the attachments to finish…" : "";
 }
 
 /* ---------- input ---------- */

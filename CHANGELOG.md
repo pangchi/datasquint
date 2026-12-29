@@ -8,6 +8,14 @@ All notable changes to Datasquint (called pgPeek up to 1.4.0). Versions follow `
 
 The version is set in `version.py`. It's shown at the bottom of the sidebar and on the Help page, returned by `/api/version`, and recorded in chat exports.
 
+## 2.28.1 — 2026-12-29
+
+### Changed
+- **PDFs convert in a fraction of a second.** A new PyMuPDF converter (default) keeps headings, reading order and tables drawn with lines, at a few milliseconds a page: a 180-page report took 0.4 s instead of about 37 s with pymupdf4llm. `PDF_CONVERTER=pymupdf4llm` still uses pymupdf4llm (finds tables without lines too), now ten pages at a time.
+
+### Added
+- **"Please wait" on attachments.** While the server works on a file, its chip shows a turning ring, what it's doing (*Converting PDF to Markdown · page 41 of 180*, *Loading as an SQL table*, *Reading the zip archive · file 6 of 20*, …) and the seconds so far; after 20 s it adds *please wait*. **Send** stays disabled meanwhile, with a tooltip saying why. New `GET /api/upload/progress/<token>`.
+
 ## 2.28.0 — 2026-12-29
 
 ### Added

@@ -295,7 +295,10 @@ def process_zip(zpath, folder):
     budget = ZIP_MAX_TOTAL_MB * 1024 * 1024
     included, skipped, texts, images = [], [], [], []
 
-    for idx, info in enumerate(sorted(members, key=lambda i: i.filename)):
+    members = sorted(members, key=lambda i: i.filename)
+    for idx, info in enumerate(members):
+        if idx % 5 == 0:
+            docconvert.report("Reading the zip archive", idx, len(members))
         arc = info.filename.replace("\\", "/")
         parts = [p for p in arc.split("/") if p not in ("", ".", "..")]
         base = parts[-1] if parts else ""
@@ -407,6 +410,10 @@ def upload():
     folder = os.path.join(UPLOAD_DIR, fid)
     with _uploads_lock:   # while processing, Storage shows it as uploading and it can't be deleted
         _in_progress[fid] = (f.filename, time.time())
+    token = re.sub(r"[^A-Za-z0-9_-]", "", request.form.get("progress", ""))[:64]
+    if token:
+        set_progress(token, "Saving the file")
+        docconvert.on_progress(lambda stage, done=None, total=None: set_progress(token, stage, done, total))
     try:
         os.makedirs(folder)
         return _process_upload(f, ext, fid, folder)
@@ -417,6 +424,35 @@ def upload():
     finally:
         with _uploads_lock:
             _in_progress.pop(fid, None)
+        docconvert.on_progress(None)
+        if token:
+            with _progress_lock:
+                _progress.pop(token, None)
+
+
+# What a running upload is doing, for the page's "please wait" note: token -> {stage, done, total, t}
+_progress, _progress_lock = {}, threading.Lock()
+
+
+def set_progress(token, stage, done=None, total=None):
+    if not token:
+        return
+    with _progress_lock:
+        _progress[token] = {"stage": stage, "done": done, "total": total, "t": time.time()}
+        for k in [k for k, v in _progress.items() if time.time() - v["t"] > 3600]:
+            _progress.pop(k, None)          # left over from a page that went away
+
+
+def upload_progress_token():
+    return re.sub(r"[^A-Za-z0-9_-]", "", request.form.get("progress", ""))[:64]
+
+
+@app.get("/api/upload/progress/<token>")
+def upload_progress(token):
+    """How far an upload has got while the server works on it: {stage, done, total} (all null when unknown)."""
+    with _progress_lock:
+        p = _progress.get(token)
+    return jsonify(stage=p["stage"] if p else None, done=p["done"] if p else None, total=p["total"] if p else None)
 
 
 def _process_upload(f, ext, fid, folder):
@@ -433,7 +469,9 @@ def _process_upload(f, ext, fid, folder):
         remove_tree(folder)
         return jsonify(error=f"File is larger than the {limit_mb} MB limit for this type ({limit_text()})."), 413
 
+    token = upload_progress_token()
     if ext in ARCHIVE_EXTS:
+        set_progress(token, "Reading the zip archive")
         try:
             text, images, stats, truncated = process_zip(path, folder)
         except Exception as e:
@@ -464,6 +502,7 @@ def _process_upload(f, ext, fid, folder):
         tables, warnings, table_error = [], [], None
         if tabular:
             try:
+                set_progress(token, "Loading as an SQL table (large files take a while)")
                 tables = filesql.prepare(path, name, folder, warnings)
             except Exception as e:   # not loadable as a table: say why, and fall back to text below
                 ulog.warning("%s (%s bytes) not loaded as a table: %s", f.filename, meta["size"], e,
@@ -492,6 +531,7 @@ def _process_upload(f, ext, fid, folder):
                 return jsonify(error=f"This file couldn't be loaded as a table ({table_error or 'unknown reason'}), "
                                      f"and files read as text are limited to {MAX_UPLOAD_MB} MB."), 400
             try:
+                set_progress(token, "Reading the file")
                 text, conversion = extract_document(path, name, mime, request.form.get("html_mode"))
                 if conversion:
                     meta["conversion"] = conversion
