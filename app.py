@@ -963,7 +963,7 @@ FINAL_PROMPT = """My files were too large to send at once, so they were read in 
 
 --- End of notes ---
 
-Using these notes{img}, respond to my request as if you had read the files directly. Only mention that the files were read in parts if it matters, for example if information may be missing.
+Using these notes{img}, respond to my request as if you had read the files directly. Only mention that the files were read in parts if it matters, for example if information may be missing; if a part says it has no notes because the model returned nothing, say plainly which part is missing.
 
 My request: {question}"""
 
@@ -1023,6 +1023,30 @@ def update_status():
     if updater.MODE == "off":
         return jsonify(updater.status())
     return jsonify(updater.check(force=request.args.get("refresh") == "1"))
+
+
+@app.get("/api/packages")
+def packages():
+    """Python packages: {missing, failure (last failed install, kept across restarts), command, can_install,
+    installing, result}."""
+    return jsonify(updater.packages_status())
+
+
+@app.post("/api/packages/install")
+def packages_install():
+    if not request.is_json:
+        return jsonify(error="Send this request as JSON (Content-Type: application/json)."), 415
+    try:
+        updater.pip_install_async()
+    except PermissionError as e:
+        return _err(e, 403)
+    return jsonify(updater.packages_status())
+
+
+@app.post("/api/packages/dismiss")
+def packages_dismiss():
+    updater.clear_failure()
+    return jsonify(updater.packages_status())
 
 
 @app.post("/api/update/install")
@@ -1115,16 +1139,67 @@ def stream_completion(model, messages, temperature, tally):
             tally.add(model, usage.estimate(char_len(messages)), usage.estimate(out_chars), True)
 
 
-def complete(model, messages, temperature, tally):
+_THINK = re.compile(r"<think(?:ing)?>.*?(?:</think(?:ing)?>|$)", re.S | re.I)
+
+
+def complete(model, messages, temperature, tally, max_tokens=None):
+    """One non-streamed reply (notes of a part, merged notes). Returns (text, finish_reason)."""
     r = client.chat.completions.create(model=model, messages=messages, temperature=temperature,
-                                       max_tokens=PART_NOTE_TOKENS)
-    text = (r.choices[0].message.content or "").strip()
+                                       max_tokens=max_tokens or PART_NOTE_TOKENS)
+    choice = r.choices[0]
+    raw = choice.message.content or ""
+    # thinking models: their reasoning (in <think> tags) isn't notes, and only wastes the merge budget
+    text = _THINK.sub("", raw).strip()
     u = getattr(r, "usage", None)
     if u and (u.prompt_tokens or u.completion_tokens):
         tally.add(model, u.prompt_tokens or 0, u.completion_tokens or 0, False)
     else:
-        tally.add(model, usage.estimate(char_len(messages)), usage.estimate(len(text)), True)
-    return text
+        tally.add(model, usage.estimate(char_len(messages)), usage.estimate(len(raw)), True)
+    return text, getattr(choice, "finish_reason", None)
+
+
+EMPTY_RETRY = """(Asked again: the previous reply was empty, perhaps because thinking used up the space for the answer. Write the notes directly and briefly, without long reasoning first.)"""
+
+
+def read_part(model, sys_msgs, history, question, chunk, k, n, temperature, tally, depth=0):
+    """Notes from one part. An empty reply (common with thinking models, whose reasoning can use up the reply
+    length) is asked for again with more room; still empty, the part is read in two halves. Yields status
+    lines and finally ("notes", text)."""
+    prompt = PART_PROMPT.format(n=n, k=k, chunk=chunk, question=question)
+    msgs = sys_msgs + history + [{"role": "user", "content": prompt}]
+    text, why = complete(model, msgs, temperature, tally)
+    if not text and depth == 0:
+        clog.warning("%s: notes for part %s of %s were empty (finish_reason=%s); asking again", model, k, n, why)
+        yield {"status": f"Part {k} of {n} came back empty; asking again with more room…"}
+        try:
+            text, why = complete(model, sys_msgs + history + [{"role": "user", "content": prompt + "\n\n" + EMPTY_RETRY}],
+                                 temperature, tally, max_tokens=min(PART_NOTE_TOKENS * 4, 16000))
+        except openai.BadRequestError as e:      # more room than the model allows: try the smaller pieces below
+            clog.warning("%s: retry of part %s with more room refused: %s", model, k, str(e)[:200])
+            text = ""
+    if not text and depth == 0 and len(chunk) > 4000:
+        halves = split_text(chunk, len(chunk) // 2 + 200)
+        if len(halves) > 1:
+            clog.warning("%s: part %s of %s still empty; reading it in %d smaller pieces", model, k, n, len(halves))
+            got = []
+            for h, half in enumerate(halves, 1):
+                yield {"status": f"Part {k} of {n} still empty; reading it in smaller pieces ({h} of {len(halves)})…"}
+                for ev in read_part(model, sys_msgs, history, question, half, k, n, temperature, tally, depth + 1):
+                    if isinstance(ev, tuple):
+                        got.append(ev[1])
+                    else:
+                        yield ev
+            good = [g for g in got if g and g != MISSING_NOTE]
+            if good and len(good) < len(got):
+                good.append(PARTLY_MISSING)
+            text = "\n\n".join(good)
+    if not text:
+        text = MISSING_NOTE
+    yield ("notes", text)
+
+
+PARTLY_MISSING = "(Some of this part returned no notes, even when read in smaller pieces; that content is missing.)"
+MISSING_NOTE = "(No notes: the model returned nothing for this part, even when asked again. Its content is missing from this answer.)"
 
 
 def split_send(model, raw, system, temperature, tally, ftables=None):
@@ -1160,12 +1235,23 @@ def split_send(model, raw, system, temperature, tally, ftables=None):
     n = len(chunks)
     yield ndjson({"parts": n})
 
-    notes = []
+    notes, missing = [], []
     for k, chunk in enumerate(chunks, 1):
         yield ndjson({"status": f"Reading part {k} of {n}…"})
-        prompt = PART_PROMPT.format(n=n, k=k, chunk=chunk, question=question)
-        notes.append(f"[Notes from part {k} of {n}]\n" + complete(model, sys_msgs + history + [
-            {"role": "user", "content": prompt}], temperature, tally))
+        for ev in read_part(model, sys_msgs, history, question, chunk, k, n, temperature, tally):
+            if isinstance(ev, tuple):
+                if ev[1] == MISSING_NOTE:
+                    missing.append(str(k))
+                elif ev[1].endswith(PARTLY_MISSING):
+                    missing.append(f"{k} (partly)")
+                notes.append(f"[Notes from part {k} of {n}]\n{ev[1]}")
+            else:
+                yield ndjson(ev)
+    if missing:
+        where = ", ".join(missing)
+        yield ndjson({"notice": f"The model returned nothing for part {where} of {n}, even after asking again and in "
+                                "smaller pieces, so the answer is missing that part. Try a smaller question about it, "
+                                "or raise PART_NOTE_TOKENS in .env (thinking models need more room)."})
 
     final_overhead = len(system) + char_len(history) + len(question) + len(FINAL_PROMPT) + 100
     rounds = 0
@@ -1179,8 +1265,9 @@ def split_send(model, raw, system, temperature, tally, ftables=None):
         merged = []
         for g, group in enumerate(groups, 1):
             yield ndjson({"status": f"Combining notes ({g} of {len(groups)})…"})
-            merged.append(complete(model, sys_msgs + [{"role": "user", "content": MERGE_PROMPT.format(
-                question=question, notes=group)}], temperature, tally))
+            text, _ = complete(model, sys_msgs + [{"role": "user", "content": MERGE_PROMPT.format(
+                question=question, notes=group)}], temperature, tally)
+            merged.append(text or group)     # an empty merge would lose those notes: keep them as they were
         notes = merged
 
     yield ndjson({"status": "Writing answer…"})
@@ -1867,6 +1954,11 @@ if __name__ == "__main__":
                                         "check": f"check only ({updater.REPO}, {updater.BRANCH})",
                                         "off": "off (UPDATES=off)"}[updater.MODE])
     updater.check_in_background()
+    _missing, _failed = updater.missing_packages(), updater.pip_failure()
+    if _failed:
+        print(f" * WARNING: installing Python packages failed ({_failed.get('when')}): {_failed.get('hint')}", flush=True)
+    if _missing:
+        print(f" * Python packages not installed: {', '.join(_missing)}. Install them with:\n     {updater.pip_command()}", flush=True)
     log.info("Datasquint %s starting on %s:%s (SQL over files: %s; browser: %s)", VERSION, host, port, filesql.status(),
              webtools.status_line())
     app.run(host=host, port=port, debug=debug, threaded=True,

@@ -1,6 +1,6 @@
 # Datasquint
 
-**Version 2.28.1** · [Changelog](CHANGELOG.md)
+**Version 2.28.2** · [Changelog](CHANGELOG.md)
 
 Ask questions about your PostgreSQL databases and your CSV and Excel files in plain language. Datasquint is a ChatGPT-style web app (Flask) that works with any OpenAI-compatible model: the model writes read-only SQL, the app runs it, and the model answers from the results. It can also read files you attach, from single documents to zipped projects.
 
@@ -406,6 +406,8 @@ No single request to the model is larger than `MAX_SEND_CHARS` (default 100,000 
 
 1. The file text is split into parts that fit. Files are kept together where possible; large files are cut at line breaks into labelled sections.
 2. Each part is sent as its own request with your question, and the model writes notes on what's relevant.
+   - **Empty notes** (common with thinking models such as Qwen3 or DeepSeek-R1, whose reasoning can use up the `PART_NOTE_TOKENS` reply length) are asked for again with four times the room (at most 16,000 tokens); still empty, the part is read in two halves. `<think>` reasoning is stripped from notes.
+   - If a part still gives nothing, its notes say so, the final answer is told to say which part is missing, and the page shows a notice naming the part. Raising `PART_NOTE_TOKENS` (e.g. 6000) avoids the retries for thinking models.
 3. A final request combines the notes, merging them in extra rounds if needed, and the answer streams back.
 
 The reply shows progress ("Reading part 2 of 5…") and afterwards "Read in N parts".
@@ -515,7 +517,7 @@ Settings go in `.env` (see `env.example`). Restart `python app.py` after changin
 | `MAX_SEND_CHARS` | `100000` | Largest single request to the model. Set it to about 3 × the model's context in tokens |
 | `TOOL_RESULTS_KEPT` | `4` | Browser and query results sent in full; older ones are shortened and their table previews left out |
 | `BROWSER_RESULT_CHARS` | `6000` | Most characters of extracted table rows shown to the model per result (the file has them all) |
-| `PART_NOTE_TOKENS` | `2000` | Length of each part's notes when splitting |
+| `PART_NOTE_TOKENS` | `2000` | Length of each part's notes when splitting; thinking models may need 4000–8000 (an empty part is retried with 4×, up to 16,000) |
 | `UPLOAD_DIR` | `./uploads` | Where uploads are stored |
 
 **Server**
@@ -750,7 +752,11 @@ Datasquint uses `MAJOR.MINOR.PATCH` version numbers: PATCH for fixes, MINOR for 
 
 1. Asks you to confirm, then downloads the new version. In a git checkout (a `.git` folder next to `app.py`) it runs `git pull --ff-only` instead; that stops with a message if you've changed files yourself.
 2. Copies the code over the current folder. It never touches `.env`, `secret.key`, `connections.sqlite`, `ssh_known_hosts`, `usage.json`, `uploads/`, `logs/` or `backups/`, even if the download contains files with those names. Files it replaces are first copied to `backups/<old version>-<date-time>/`; to roll back, copy them back and restart. Files that were removed upstream are left in place.
-3. Runs `pip install -r requirements.txt` with the same Python if `requirements.txt` changed. If that fails, the page says so; run it yourself.
+3. Runs `pip install -r requirements.txt` with the same Python if `requirements.txt` changed. If that fails, a notice at the top of the page (kept across the restart, in `logs/pip-failed.json`) says why in plain words, with what to do:
+   - no network, company proxy, untrusted HTTPS certificate (retried once with `--use-feature=truststore`), no permission, a package not available for this Python, missing build tools, full disk;
+   - the exact command for this server (with the Python Datasquint runs on), with **Copy**;
+   - **Install again**, which runs pip from the page and reports the result; *What pip said* shows pip's errors.
+   The same notice appears whenever a package in `requirements.txt` isn't installed (e.g. after copying files by hand), and startup prints the missing packages and the command. **✕** hides it until something changes. With `UPDATES` other than `on`, only the command is offered. `GET /api/packages`, `POST /api/packages/install`.
 4. Restarts Datasquint when it was started with `python app.py`, and the page reloads itself once the new version answers. Under gunicorn or a service manager it asks you to restart the service. A restart cuts off replies in progress for everyone using that server.
 
 Only versions newer than the running one are installed. The check sends one request to GitHub for `version.py` (and `CHANGELOG.md` when there's an update); nothing about your data is sent. It goes through `HTTPS_PROXY` if set.

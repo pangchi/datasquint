@@ -326,3 +326,8 @@ Only attach files and connect data you're allowed to send to the AI provider you
 **Something went wrong. What should I tell my administrator?** The time it happened and what you were doing. Datasquint writes every error to a log on the server, including error messages you saw on screen, so your administrator can find the exact cause from the time.
 
 **Which version of Datasquint is this?** It's shown at the bottom of the sidebar and at the end of this guide. The README's changelog lists what changed in each version.
+
+## When the update couldn't install new packages
+
+Some updates need extra Python packages, which Datasquint installs by itself. If that fails, for example because the computer can't reach the internet or a company proxy blocks it, an orange notice appears at the top of the page. It says what went wrong and what to do, shows the exact command to run on the Datasquint computer (with a **Copy** button), and has **Install again** for when the problem is fixed. Datasquint keeps working meanwhile; only the features that need the missing package fall back to simpler ones.
+

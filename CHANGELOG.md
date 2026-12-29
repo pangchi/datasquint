@@ -8,6 +8,14 @@ All notable changes to Datasquint (called pgPeek up to 1.4.0). Versions follow `
 
 The version is set in `version.py`. It's shown at the bottom of the sidebar and on the Help page, returned by `/api/version`, and recorded in chat exports.
 
+## 2.28.2 — 2026-12-29
+
+### Fixed
+- **"The notes from part 2 of 3 were empty"**: a long file read in parts could lose a part when the model returned no notes, typically a thinking model whose reasoning used up the reply length (`PART_NOTE_TOKENS`). An empty part is now asked for again with four times the room (up to 16,000 tokens), then read in two halves; `<think>` reasoning is stripped from notes; an empty merge keeps the original notes. If a part still gives nothing, the answer says which part is missing and the page shows a notice.
+
+### Added
+- **Notice when Python packages are missing or installing them failed.** After an update whose `pip install` failed (kept across the restart), or whenever a package in `requirements.txt` isn't installed, a notice at the top of the page says why in plain words (network, proxy, certificates, permissions, unsupported Python, build tools, disk), shows the exact command for this server with **Copy**, offers **Install again** (runs pip and reports back), and shows pip's errors on request. Startup prints the same. `GET /api/packages`, `POST /api/packages/install`, `POST /api/packages/dismiss`.
+
 ## 2.28.1 — 2026-12-29
 
 ### Changed

@@ -8,7 +8,9 @@ newer one is there, Settings → Updates offers to install it:
 - Otherwise it downloads the branch as a zip and copies the code over the current folder. Your own files are
   never touched: .env, secret.key, connections.sqlite, ssh_known_hosts, usage.json, uploads/, logs/ and
   backups/. The code files it replaces are first copied to backups/<old version>-<time>/.
-- If requirements.txt changed, it runs pip install -r requirements.txt with the same Python.
+- If requirements.txt changed, it runs pip install -r requirements.txt with the same Python. If that fails,
+  the page says why (no network, proxy, certificates, permissions) and what to do, with the exact command and
+  an Install again button; the failure is kept in logs/pip-failed.json so it's still shown after the restart.
 - Started with `python app.py`, Datasquint then restarts itself. Under gunicorn or a service manager it
   asks you to restart it.
 
@@ -20,6 +22,7 @@ Settings (.env):
   UPDATE_RAW_URL, UPDATE_ZIP_URL  templates for a mirror or GitHub Enterprise; {repo}, {branch}, {path}
 """
 import io
+import json
 import logging
 import os
 import re
@@ -169,23 +172,179 @@ def _read(path):
         return None
 
 
-def _pip_if_needed(old_req):
-    new_req = _read(os.path.join(HERE, "requirements.txt"))
-    if new_req is None or new_req == old_req:
+# ------------------------------------------------------------------------------------- Python packages
+REQ_FILE = os.path.join(HERE, "requirements.txt")
+PIP_FAILED = os.path.join(HERE, "logs", "pip-failed.json")
+_pip_lock = threading.Lock()
+_pip_job = {"running": False}
+
+
+def pip_command():
+    """The command that installs the requirements with the Python Datasquint runs on, ready to paste."""
+    q = (lambda s: f'"{s}"' if " " in s else s)
+    return f"{q(sys.executable)} -m pip install -r {q(REQ_FILE)}"
+
+
+def _hint(output):
+    """Why pip failed, in plain words, and what to do about it."""
+    t = output.lower()
+    if "certificate_verify_failed" in t or "ssl: certificate" in t or "sslerror" in t:
+        return ("cert", "pip doesn't trust the HTTPS certificate of the package server, usually a company network that "
+                "inspects HTTPS. Update pip first (python -m pip install --upgrade pip, which then uses the same "
+                "certificates as Windows), or ask IT for the company root certificate.")
+    if "proxyerror" in t or "407" in t and "proxy" in t:
+        return ("proxy", "pip couldn't get through the company proxy. Set HTTPS_PROXY (for example "
+                "http://proxy.company.com:8080) in the window you run the command in, or ask IT.")
+    if any(w in t for w in ("connectionerror", "newconnectionerror", "max retries exceeded", "temporary failure in name resolution",
+                            "getaddrinfo failed", "network is unreachable", "timed out", "read timed out")):
+        return ("network", "pip couldn't reach the package server (pypi.org). Check this computer's internet access; "
+                "behind a company proxy, set HTTPS_PROXY first, or ask IT.")
+    if "permission denied" in t or "access is denied" in t or "winerror 5" in t or "errno 13" in t:
+        return ("permission", "pip wasn't allowed to write to the Python folder. Run the command in a terminal "
+                "opened as administrator (Windows) or as the user that installed Python, or use a virtual environment.")
+    if "no matching distribution" in t or "could not find a version" in t:
+        return ("version", f"A package isn't available for this Python ({sys.version.split()[0]}) or this computer. "
+                "The other packages still work; the feature that needs it falls back or stays off.")
+    if "microsoft visual c++" in t or "failed building wheel" in t or "error: subprocess-exited-with-error" in t:
+        return ("build", "A package had to be compiled and the build tools are missing. Updating pip "
+                "(python -m pip install --upgrade pip) usually lets it download a ready-made one instead.")
+    if "no space left" in t or "errno 28" in t:
+        return ("disk", "The disk is full. Free some space, then install again.")
+    return ("other", "pip reported an error; the details are below and in the error log.")
+
+
+def _parse_req(line):
+    """(distribution name, marker text) for a requirements.txt line, or None."""
+    line = line.split("#", 1)[0].strip()
+    if not line or line.startswith(("-", "git+", "http")):
         return None
-    cmd = [sys.executable, "-m", "pip", "install", "-r", os.path.join(HERE, "requirements.txt")]
+    req, _, marker = line.partition(";")
+    m = re.match(r"\s*([A-Za-z0-9][A-Za-z0-9._-]*)", req)
+    return (m.group(1), marker.strip()) if m else None
+
+
+def _marker_ok(marker):
+    if not marker:
+        return True
+    try:
+        try:
+            from packaging.markers import Marker
+        except ImportError:
+            from pip._vendor.packaging.markers import Marker
+        return Marker(marker).evaluate()
+    except Exception:
+        return True
+
+
+def missing_packages():
+    """Packages in requirements.txt that aren't installed in this Python (version numbers aren't compared)."""
+    try:
+        from importlib import metadata
+    except ImportError:
+        return []
+    out = []
+    for line in (_read(REQ_FILE) or b"").decode("utf-8", "replace").splitlines():
+        p = _parse_req(line)
+        if not p or not _marker_ok(p[1]):
+            continue
+        try:
+            metadata.version(p[0])
+        except metadata.PackageNotFoundError:
+            out.append(p[0])
+        except Exception:
+            pass
+    return out
+
+
+def _save_failure(info):
+    try:
+        os.makedirs(os.path.dirname(PIP_FAILED), exist_ok=True)
+        with open(PIP_FAILED, "w", encoding="utf-8") as fh:
+            json.dump(info, fh)
+    except OSError:
+        pass
+
+
+def pip_failure():
+    """The last failed install (kept across restarts), or None."""
+    try:
+        with open(PIP_FAILED, encoding="utf-8") as fh:
+            return json.load(fh)
+    except (OSError, ValueError):
+        return None
+
+
+def clear_failure():
+    try:
+        os.remove(PIP_FAILED)
+    except OSError:
+        pass
+
+
+def run_pip(reason="update"):
+    """pip install -r requirements.txt with this Python. Returns {ok, message, kind?, hint?, output?}."""
+    cmd = [sys.executable, "-m", "pip", "install", "--disable-pip-version-check", "-r", REQ_FILE]
     try:
         r = subprocess.run(cmd, cwd=HERE, capture_output=True, text=True, timeout=900)
-        tail = (r.stdout + r.stderr)[-1500:]
+        out = r.stdout + r.stderr
+        if r.returncode and _hint(out)[0] == "cert":
+            # older pip: try the system's certificate store (pip 22.2+ can, with this option)
+            r2 = subprocess.run(cmd[:4] + ["--use-feature=truststore"] + cmd[4:], cwd=HERE, capture_output=True,
+                                text=True, timeout=900)
+            if r2.returncode == 0:
+                r, out = r2, r2.stdout + r2.stderr
         if r.returncode:
-            log.warning("pip install after update failed (%s):\n%s", r.returncode, tail)
-            return {"ok": False, "message": "Installing the new requirements failed; run "
-                    "`pip install -r requirements.txt` yourself, then restart. Details are in the error log."}
-        log.info("pip install after update finished")
-        return {"ok": True, "message": "New Python packages installed."}
+            kind, hint = _hint(out)
+            # what matters is what went wrong, not the packages that were already there
+            out = "\n".join(l for l in out.splitlines() if l.strip() and not l.startswith(
+                ("Requirement already satisfied", "Ignoring ", "Collecting ", "  Using cached", "Using cached")))
+            log.warning("pip install (%s) failed (%s, %s):\n%s", reason, r.returncode, kind, out[-3000:])
+            info = {"ok": False, "kind": kind, "hint": hint, "output": out[-4000:], "when": time.strftime("%Y-%m-%d %H:%M"),
+                    "command": pip_command(), "version": CURRENT, "missing": missing_packages(),
+                    "message": "Installing the new Python packages failed. " + hint}
+            _save_failure(info)
+            return info
+        log.info("pip install (%s) finished", reason)
+        clear_failure()
+        return {"ok": True, "message": "Python packages installed."}
     except Exception as e:
-        log.warning("pip install after update couldn't run: %s", e)
-        return {"ok": False, "message": f"Couldn't run pip ({e}); run `pip install -r requirements.txt` yourself, then restart."}
+        log.warning("pip install (%s) couldn't run: %s", reason, e)
+        info = {"ok": False, "kind": "run", "hint": f"pip couldn't be started ({e}). Run the command below yourself.",
+                "output": str(e), "when": time.strftime("%Y-%m-%d %H:%M"), "command": pip_command(), "version": CURRENT,
+                "missing": missing_packages(), "message": f"Couldn't run pip ({e})."}
+        _save_failure(info)
+        return info
+
+
+def pip_install_async():
+    """Install again from the page (Install again button); poll packages_status() for the result."""
+    if MODE != "on":
+        raise PermissionError("Installing from the app is turned off (UPDATES in .env); run the command yourself.")
+    with _pip_lock:
+        if _pip_job["running"]:
+            return
+        _pip_job.update(running=True, result=None, started=time.time())
+
+    def work():
+        res = run_pip("from the page")
+        with _pip_lock:
+            _pip_job.update(running=False, result=res)
+    threading.Thread(target=work, daemon=True, name="pip-install").start()
+
+
+def packages_status():
+    with _pip_lock:
+        job = dict(_pip_job)
+    return {"missing": missing_packages(), "failure": pip_failure(), "command": pip_command(),
+            "can_install": MODE == "on", "installing": job.get("running", False), "result": job.get("result"),
+            "python": sys.executable}
+
+
+def _pip_if_needed(old_req):
+    new_req = _read(REQ_FILE)
+    if new_req is None or new_req == old_req:
+        return None
+    return run_pip("after update")
 
 
 def _install_git():
