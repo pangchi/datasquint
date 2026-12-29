@@ -1,6 +1,6 @@
 # Datasquint
 
-**Version 2.28.4** · [Changelog](CHANGELOG.md)
+**Version 2.28.5** · [Changelog](CHANGELOG.md)
 
 Ask questions about your PostgreSQL databases and your CSV and Excel files in plain language. Datasquint is a ChatGPT-style web app (Flask) that works with any OpenAI-compatible model: the model writes read-only SQL, the app runs it, and the model answers from the results. It can also read files you attach, from single documents to zipped projects.
 
@@ -408,7 +408,7 @@ No single request to the model is larger than `MAX_SEND_CHARS` (default 100,000 
 1. The file text is split into parts that fit. Files are kept together where possible; large files are cut at line breaks into labelled sections.
 2. Each part is sent as its own request with your question, and the model writes notes on what's relevant.
    - **Empty notes** (common with thinking models such as Qwen3 or DeepSeek-R1, whose reasoning can use up the `PART_NOTE_TOKENS` reply length) are asked for again with four times the room (at most 16,000 tokens); still empty, the part is read in two halves. `<think>` reasoning is stripped from notes.
-   - If a part still gives nothing, its notes say so, the final answer is told to say which part is missing, and the page shows a notice naming the part. The default `PART_NOTE_TOKENS` of 6000 leaves room for thinking models' reasoning; **Settings → Notes per part (tokens)** changes it for one browser (500–32,000; blank = the server's default), sent with each request.
+   - If a part still gives nothing, its notes say so and the final answer is told to say which part is missing. Under the answer, a note says why: if the model **ran out of room** (`finish_reason: length`, typically reasoning), it suggests a bigger **Notes per part** (half as much again as the most it was given) with a **Use N tokens and ask again** button that changes the setting and regenerates; if it **answered with nothing** without running out of room, it says a bigger setting won't help and points at the AI server (e.g. vLLM's `--reasoning-parser`) or a content filter. The default `PART_NOTE_TOKENS` of 6000 leaves room for thinking models' reasoning; **Settings → Notes per part (tokens)** changes it for one browser (500–32,000; blank = the server's default), sent with each request.
 3. A final request combines the notes, merging them in extra rounds if needed, and the answer streams back.
 
 The reply shows progress ("Reading part 2 of 5…") and afterwards "Read in N parts".

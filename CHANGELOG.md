@@ -8,6 +8,11 @@ All notable changes to Datasquint (called pgPeek up to 1.4.0). Versions follow `
 
 The version is set in `version.py`. It's shown at the bottom of the sidebar and on the Help page, returned by `/api/version`, and recorded in chat exports.
 
+## 2.28.5 — 2026-12-29
+
+### Added
+- **Why a part returned no notes, and the fix when there is one.** Under an answer with missing parts, a note now says whether the model ran out of room (`finish_reason: length`, usually reasoning) or stopped with nothing. Out of room: it suggests a bigger **Notes per part** (half as much again as the most it was given, e.g. 12,000 after 2,000 and a retry at 8,000) and offers **Use 12,000 tokens and ask again**, which changes the setting and regenerates the answer. Otherwise it says a bigger setting won't help and what to check on the AI server. The retry with more room now goes up to 32,000 tokens (was 16,000).
+
 ## 2.28.4 — 2026-12-29
 
 ### Added

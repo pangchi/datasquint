@@ -337,6 +337,11 @@ textarea{flex:1;border:0;outline:0;resize:none;background:none;max-height:40vh;p
 #mdDlg .mdview th,#mdDlg .mdview td{border:1px solid var(--line);padding:3px 8px;text-align:left;vertical-align:top}
 #mdDlg mark.qhit.now{outline:2px solid #e0a800}
 .chip .mdlink{background:none;border:0;padding:0;margin-left:6px;font:inherit;font-size:inherit;color:var(--accent);cursor:pointer;text-decoration:underline}
+.coverage{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:6px 0 2px;padding:8px 12px;border:1px solid var(--warn,#c98a00);
+  border-radius:8px;background:color-mix(in srgb,var(--warn,#c98a00) 9%,var(--panel));font-size:13px;line-height:1.45}
+.coverage .ic{color:var(--warn,#c98a00);flex:none}
+.coverage .t{flex:1;min-width:220px}
+.coverage .btn{flex:none;padding:4px 12px}
 .pwwrap{position:relative;display:block}
 .pwwrap input{padding-right:34px !important}
 .pwwrap .peek{position:absolute;right:4px;top:50%;transform:translateY(-50%);background:none;border:0;padding:4px;border-radius:4px;cursor:pointer;color:var(--muted);line-height:0}
@@ -1292,6 +1297,21 @@ function msgEl(m, i){
   if (m.parts > 1) { const pn = document.createElement("span"); pn.className = "partsnote";
     pn.textContent = `Read in ${m.parts} parts`; pn.title = "Too large for one request, so the files were read in parts and combined";
     tools.appendChild(pn); }
+  // parts of a long file that returned no notes: say why, and offer more room when that would fix it
+  if (m.coverage) {
+    const cv = document.createElement("div"); cv.className = "coverage"; cv.setAttribute("role", "note");
+    cv.innerHTML = `<span class="ic" aria-hidden="true">⚠</span><span class="t"></span>`;
+    cv.querySelector(".t").textContent = m.coverage.message;
+    if (m.coverage.suggest && i === cur().messages.length - 1) {
+      const b = document.createElement("button"); b.className = "btn"; b.type = "button";
+      b.textContent = `Use ${m.coverage.suggest.toLocaleString()} tokens and ask again`;
+      b.title = "Changes Settings → Notes per part for this browser, then regenerates this answer";
+      b.onclick = () => { state.settings.noteTokens = m.coverage.suggest; save();
+        notify(`Notes per part is now ${m.coverage.suggest.toLocaleString()} tokens (Settings). Asking again…`); regenerate(); };
+      cv.appendChild(b);
+    }
+    wrap.appendChild(cv);
+  }
   if (m.role === "user") {
     const ed = document.createElement("button"); ed.textContent = "Edit";
     ed.onclick = () => editMessage(i, wrap); tools.appendChild(ed);
@@ -1407,6 +1427,7 @@ async function send(text, atts, c = cur()){
         if (ev.status) job.status = ev.status;
         if (ev.parts) reply.parts = ev.parts;
         if (ev.notice) notify(ev.notice);
+        if (ev.coverage) reply.coverage = ev.coverage;
         if (ev.usage) reply.usage = ev.usage;
         if (ev.error) { reply.content += (reply.content ? "\n\n" : "") + "**Request failed.** " + ev.error; reply.error = true;
           if (ev.ai_down || ev.ai_auth) checkAI(true); }

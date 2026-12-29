@@ -1192,6 +1192,13 @@ def complete(model, messages, temperature, tally, max_tokens=None):
     raw = choice.message.content or ""
     # thinking models: their reasoning (in <think> tags) isn't notes, and only wastes the merge budget
     text = _THINK.sub("", raw).strip()
+    if not text:      # remember why, to tell the user whether a bigger "Notes per part" would help
+        why = getattr(choice, "finish_reason", None)
+        reasoned = bool(getattr(choice.message, "reasoning_content", None) or getattr(choice.message, "reasoning", None)
+                        or _THINK.search(raw))
+        empties = getattr(_note, "empties", None)
+        if empties is not None:
+            empties.append({"finish": why, "max_tokens": max_tokens or note_tokens(), "reasoned": reasoned})
     u = getattr(r, "usage", None)
     if u and (u.prompt_tokens or u.completion_tokens):
         tally.add(model, u.prompt_tokens or 0, u.completion_tokens or 0, False)
@@ -1215,7 +1222,7 @@ def read_part(model, sys_msgs, history, question, chunk, k, n, temperature, tall
         yield {"status": f"Part {k} of {n} came back empty; asking again with more room…"}
         try:
             text, why = complete(model, sys_msgs + history + [{"role": "user", "content": prompt + "\n\n" + EMPTY_RETRY}],
-                                 temperature, tally, max_tokens=min(note_tokens() * 4, max(16000, note_tokens())))
+                                 temperature, tally, max_tokens=min(note_tokens() * 4, NOTE_TOKENS_MAX))
         except openai.BadRequestError as e:      # more room than the model allows: try the smaller pieces below
             clog.warning("%s: retry of part %s with more room refused: %s", model, k, str(e)[:200])
             text = ""
@@ -1238,6 +1245,32 @@ def read_part(model, sys_msgs, history, question, chunk, k, n, temperature, tall
     if not text:
         text = MISSING_NOTE
     yield ("notes", text)
+
+
+def coverage_advice(missing, n):
+    """Why parts came back empty and whether a bigger Settings → Notes per part would help, for the page."""
+    empties = getattr(_note, "empties", None) or []
+    cur = note_tokens()
+    ran_out = bool(empties) and all(e["finish"] == "length" for e in empties)
+    tried = max([e["max_tokens"] for e in empties] + [cur])
+    # more than the most it was already given (the retry had 4x): half as much again, in thousands
+    suggest = min(NOTE_TOKENS_MAX, max(cur * 2, -(-int(tried * 1.5) // 1000) * 1000)) if ran_out and cur < NOTE_TOKENS_MAX else None
+    where = ", ".join(missing)
+    if ran_out and suggest:
+        msg = (f"Part {where} of {n} returned no notes: the model used up all {cur:,} tokens of room (even "
+               f"{max(e['max_tokens'] for e in empties):,} when asked again){', reasoning' if any(e['reasoned'] for e in empties) else ''}"
+               f" before writing any. More room should fix it: Settings → Notes per part, e.g. {suggest:,}.")
+    elif ran_out:
+        msg = (f"Part {where} of {n} returned no notes even with the most room allowed ({cur:,} tokens). Ask about "
+               "that part on its own, or use a model that thinks less.")
+    else:
+        reasons = sorted({str(e["finish"]) for e in empties}) or ["unknown"]
+        msg = (f"Part {where} of {n} returned no notes. The model stopped with an empty answer "
+               f"(finish_reason: {', '.join(reasons)}) without running out of room, so a bigger Notes per part won't "
+               "help. Check the AI server: a thinking model whose reasoning isn't separated from the answer (e.g. vLLM "
+               "needs --reasoning-parser) or a content filter can do this. Asking about that part on its own may work.")
+    clog.warning("Missing notes for part %s of %s: %s", where, n, empties)
+    return {"missing": missing, "parts": n, "ran_out": ran_out, "note_tokens": cur, "suggest": suggest, "message": msg}
 
 
 PARTLY_MISSING = "(Some of this part returned no notes, even when read in smaller pieces; that content is missing.)"
@@ -1290,10 +1323,7 @@ def split_send(model, raw, system, temperature, tally, ftables=None):
             else:
                 yield ndjson(ev)
     if missing:
-        where = ", ".join(missing)
-        yield ndjson({"notice": f"The model returned nothing for part {where} of {n}, even after asking again and in "
-                                "smaller pieces, so the answer is missing that part. Try a smaller question about it, "
-                                f"or raise Settings → Notes per part (now {note_tokens():,} tokens; thinking models need more room)."})
+        yield ndjson({"coverage": coverage_advice(missing, n)})
 
     final_overhead = len(system) + char_len(history) + len(question) + len(FINAL_PROMPT) + 100
     rounds = 0
@@ -1909,11 +1939,11 @@ def chat():
                     size = char_len(messages)
                     yield from stream_completion(model, messages, temperature, tally)
             else:
-                _note.tokens = req_notes          # the generator runs in the response's thread
+                _note.tokens, _note.empties = req_notes, []    # the generator runs in the response's thread
                 try:
                     yield from split_send(model, raw, system, temperature, tally, ftables)
                 finally:
-                    _note.tokens = None
+                    _note.tokens, _note.empties = None, None
             yield ndjson({"usage": tally.as_dict()})
             yield ndjson({"done": True})
             clog.info("Reply from %s: %s chars sent, %.1f s, tokens %s in / %s out%s", model, f"{size:,}", time.time() - t0,
