@@ -258,7 +258,8 @@ Tips: be specific (*"one decimal place"* rather than *"neat numbers"*); say what
 
 - **Move between My skills and Shared**: open the skill, change **Where**, and click **Move**. A shared skill you aren't allowed to change can still be copied: choose **My skills** and click **Save copy**, then change your copy.
 - **Back up My skills**: they live in this browser, so clearing the browser's data deletes them. **Export all chats** includes them, and **Import chats** brings them back, also on another PC or browser.
-- **Send a skill to a colleague**: **Export .md** saves it as a file; they click **Import .md…** to add it to their My skills. Claude's `SKILL.md` files import the same way.
+- **Send a skill to a colleague**: **Export .md** saves it as a file; they click **Import…** to add it to their My skills. Claude's `SKILL.md` files import the same way.
+- **Export all your skills at once**: click **Export all…** in the Skills window. You get one `.zip` file with a `my-skills` folder and a `shared` folder (tick **Only My skills** to leave the shared ones out). Use it as a backup, or to move your skills to another PC: there, click **Import…** and choose the `.zip`. Every skill in it goes into My skills; ones you already have are skipped.
 - **Shared skills** are for everyone: changing or deleting one changes it for everybody. Export it first if you're not sure.
 
 Every question in a chat sends the skills that are on, which uses part of the room the AI has for your files and conversation. Turn off skills you don't need in that chat.

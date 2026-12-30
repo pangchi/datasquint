@@ -727,8 +727,9 @@ ol.steps time{color:var(--muted);font-variant-numeric:tabular-nums;margin-right:
     <div class="dbside">
       <div id="skList"></div>
       <button class="btn" id="skNew" type="button">+ New skill</button>
-      <button class="btn" id="skImport" type="button" title="Add skills from Markdown files into My skills (a Claude SKILL.md works too)">Import .md…</button>
-      <input type="file" id="skFile" accept=".md,.markdown,.txt,text/markdown,text/plain" multiple hidden>
+      <button class="btn" id="skImport" type="button" title="Add skills to My skills from .md files (a Claude SKILL.md works too) or a .zip of them">Import…</button>
+      <button class="btn" id="skExportAll" type="button" title="Download every skill you can see as a .zip of .md files">Export all…</button>
+      <input type="file" id="skFile" accept=".md,.markdown,.txt,.zip,text/markdown,text/plain,application/zip" multiple hidden>
     </div>
     <div class="dbform">
       <details id="skHow">
@@ -2245,21 +2246,56 @@ $("#skDelete").onclick = async () => {
 $("#skExport").onclick = () => { const s = findSkill(skEditing); if (s) download(skillSlug(s.name) + ".md", skillMd(s), "text/markdown"); };
 $("#openSkills").onclick = async () => { await loadSkills(); openSkills(allSkills().length ? undefined : null); };
 $("#skImport").onclick = () => $("#skFile").click();
+$("#skExportAll").onclick = async () => {
+  await loadSkills();
+  const mine = mySkills(), shared = sharedSkills;
+  if (!mine.length && !shared.length) { notify("There are no skills to export yet.", true); return; }
+  let which = "all";
+  if (mine.length && shared.length) {
+    const a = await ask({ title: "Export skills", ok: "Export",
+      body: `A .zip of .md files: ${mine.length} of My skills and ${shared.length} shared, in two folders. Import it into Datasquint on another PC or browser, or keep it as a backup.`,
+      check: { label: "Only My skills", checked: false } });
+    $("#skDlg").open || $("#skDlg").showModal();
+    if (!a.ok) return;
+    if (a.checked) which = "mine";
+  }
+  const res = await fetch("/api/skills/export", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ mine: mine.map(({ name, description, instructions, always }) => ({ name, description, instructions, always })), shared: which === "all" }) });
+  if (!res.ok) { const e = await res.json().catch(() => ({})); notify(e.error || `Export failed (${res.status})`, true); return; }
+  const blob = await res.blob(), url = URL.createObjectURL(blob), link = document.createElement("a");
+  link.href = url; link.download = (res.headers.get("Content-Disposition")?.match(/filename="([^"]+)"/) || [])[1] || "datasquint-skills.zip";
+  document.body.appendChild(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(url), 5000);
+  const [m, s] = (res.headers.get("X-Skills") || "0,0").split(",").map(Number);
+  notify(`Exported ${m + s} skill${m + s !== 1 ? "s" : ""}` + (m && s ? ` (${m} of My skills, ${s} shared)` : "") + ".");
+};
 $("#skFile").onchange = async e => {
   const files = [...e.target.files]; e.target.value = "";
   let last = null; const bad = [];
+  let count = 0;
+  const add = r => {
+    const same = (state.mySkills || []).find(x => x.name.toLowerCase() === r.name.toLowerCase());
+    if (same && same.instructions === r.instructions) { last = same; return; }
+    if (same) r.name = (r.name + " (imported)").slice(0, 80);
+    try { last = saveMine(r); count++; } catch (err) { bad.push(`${r.file || r.name}: ${err.message}`); }
+  };
   for (const f of files) {
+    const head = new Uint8Array(await f.slice(0, 4).arrayBuffer());
+    if (/\.zip$/i.test(f.name) || (head[0] === 0x50 && head[1] === 0x4b && head[2] === 3 && head[3] === 4)) {   // "PK\3\4"
+      const fd = new FormData(); fd.append("file", f);
+      const r = await fetch("/api/skills/parse-zip", { method: "POST", body: fd }).then(x => x.json()).catch(() => ({ error: "Upload failed" }));
+      if (r.error) { bad.push(`${f.name}: ${r.error}`); continue; }
+      r.skills.forEach(add); bad.push(...r.errors);
+      if (!r.skills.length && !r.errors.length) bad.push(`${f.name}: no .md files in it`);
+      continue;
+    }
     if (f.size > 1e6) { bad.push(`${f.name}: too big`); continue; }
     const r = await api("/api/skills/parse", { method: "POST", body: JSON.stringify({ markdown: await f.text(), filename: f.name }) });
     if (r.error) { bad.push(`${f.name}: ${r.error}`); continue; }
-    const same = (state.mySkills || []).find(x => x.name.toLowerCase() === r.name.toLowerCase());
-    if (same && same.instructions === r.instructions) { last = same; continue; }
-    if (same) r.name = (r.name + " (imported)").slice(0, 80);
-    try { last = saveMine(r); } catch (err) { bad.push(`${f.name}: ${err.message}`); }
+    add(r);
   }
   if (last) editSkill(last.id); else renderSkList();
   if (bad.length) { $("#skErr").textContent = "Not imported: " + bad.join(" · "); $("#skErr").hidden = false; }
-  else if (last) notify(files.length > 1 ? `${files.length} skills imported into My skills` : `Skill "${last.name}" imported into My skills`);
+  if (count || last) notify(count > 1 ? `${count} skills imported into My skills` : count ? `Skill "${last.name}" imported into My skills` : "Those skills are already in My skills");
 };
 
 async function loadConnections(){

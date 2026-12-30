@@ -181,6 +181,48 @@ def to_markdown(s):
             f"---\n\n{s['instructions'].strip()}\n")
 
 
+def to_zip(mine, shared):
+    """All skills as one zip: my-skills/<name>.md and shared/<name>.md."""
+    import io, zipfile
+    buf, used = io.BytesIO(), set()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        for folder, items in (("my-skills", mine), ("shared", shared)):
+            for s in items:
+                base = f"{folder}/{slug(s['name'])}"
+                path, n = base + ".md", 2
+                while path in used:
+                    path, n = f"{base}-{n}.md", n + 1
+                used.add(path)
+                z.writestr(path, to_markdown(s))
+    return buf.getvalue()
+
+
+def from_zip(data, limit=200):
+    """Every .md file in a zip, read as a skill: [{name, description, instructions, always, file}], errors."""
+    import io, zipfile
+    out, bad = [], []
+    with zipfile.ZipFile(io.BytesIO(data)) as z:
+        for info in z.infolist():
+            name = info.filename
+            if info.is_dir() or not name.lower().endswith((".md", ".markdown")) or "__MACOSX" in name:
+                continue
+            if len(out) >= limit:
+                bad.append(f"more than {limit} skills: the rest were left out")
+                break
+            if info.file_size > 1_000_000:
+                bad.append(f"{name}: too big")
+                continue
+            text = z.read(info).decode("utf-8", "replace")
+            base = name.rsplit("/", 1)[-1]
+            s = from_markdown(text, name.rsplit("/", 2)[-2] if base.lower() == "skill.md" and "/" in name else base)
+            try:
+                _clean(s)
+                out.append({**s, "file": name})
+            except ValueError as e:
+                bad.append(f"{name}: {e}")
+    return out, bad
+
+
 def slug(name):
     return re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-") or "skill"
 

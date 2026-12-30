@@ -1395,6 +1395,41 @@ def skills_parse():
     return jsonify(s)
 
 
+@app.post("/api/skills/export")
+def skills_export_all():
+    """A zip of skills: the My skills the page sends ({mine: [...]}) and, unless {shared: false}, the shared ones."""
+    data = request.get_json(force=True) or {}
+    mine = []
+    for it in (data.get("mine") or [])[:500]:
+        try:
+            name, desc, body, always = skills._clean(it if isinstance(it, dict) else {})
+            mine.append({"name": name, "description": desc, "instructions": body, "always": bool(always)})
+        except ValueError:
+            continue
+    shared = skills.list_all() if data.get("shared", True) and skills.SHARED != "off" else []
+    if not mine and not shared:
+        return _err(ValueError("There are no skills to export yet."))
+    return Response(skills.to_zip(mine, shared), mimetype="application/zip",
+                    headers={"Content-Disposition": f'attachment; filename="datasquint-skills-{time.strftime("%Y-%m-%d")}.zip"',
+                             "X-Skills": f"{len(mine)},{len(shared)}"})
+
+
+@app.post("/api/skills/parse-zip")
+def skills_parse_zip():
+    """Read every skill in an uploaded zip without saving them (they go into My skills, in the browser)."""
+    f = request.files.get("file")
+    if not f:
+        return _err(ValueError("Choose a .zip file."))
+    data = f.read(20_000_001)
+    if len(data) > 20_000_000:
+        return _err(ValueError("That zip is over 20 MB."))
+    try:
+        found, bad = skills.from_zip(data)
+    except Exception as e:
+        return _err(ValueError(f"Can't read {f.filename} as a zip: {e}"))
+    return jsonify(skills=found, errors=bad)
+
+
 @app.post("/api/skills")
 def skills_create():
     """A new shared skill, from the form ({name, description, instructions, always}) or a file ({markdown, filename})."""

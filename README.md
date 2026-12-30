@@ -392,7 +392,7 @@ A skill is a set of saved instructions the model follows for one kind of task: t
 - **Manage**: **Skills** in the sidebar menu, or **Skills ▾ → Manage skills…** in the header. Each skill has a **name**, a line saying **when to use it**, and the **instructions** (Markdown, up to `SKILL_MAX_CHARS`, 20,000 by default). **Where** chooses My skills or Shared; changing it on a saved skill moves it (or, for a shared skill you can't change, saves your own copy). **How to use skills** at the top of the dialog has a short how-to and four examples to start from.
 - **Turn on in a chat**: tick it in the header's **Skills ▾** menu, or start a message with `/its-name` (for example `/monthly-yield-report what about May?`): that turns the skill on for the chat and sends the rest. **Always on** gives it to every chat.
 - **From a good answer**: **Save as skill** under a reply starts a new skill with that reply as its instructions.
-- **Files**: **Export .md** saves a skill as Markdown with a short front matter (`name`, `description`, `always`); **Import .md…** adds files to My skills. A Claude `SKILL.md` imports as is; a file without front matter takes its first `# Heading`, or its file name, as the name.
+- **Files**: **Export .md** saves one skill as Markdown with a short front matter (`name`, `description`, `always`); **Export all…** downloads every skill you can see as `datasquint-skills-<date>.zip`, with `my-skills/` and `shared/` folders (or only My skills). **Import…** adds `.md` files, or a `.zip` of them (every `.md` inside), to My skills; skills already there with the same text are skipped. A Claude `SKILL.md` imports as is; a file without front matter takes its first `# Heading`, or its file name, as the name.
 
 The skills in use go into the system prompt after your own system prompt, with an instruction to follow a skill when the request is one it covers. The page sends My skills' text with each request (`local_skills`) and shared ones by id. Under each reply, *Skill: …* shows which were sent.
 
@@ -732,6 +732,8 @@ All responses are JSON unless noted.
 
 - `GET /api/skills` — shared skills: `{skills: [{id, name, description, instructions, always, updated}], max_chars, shared: on|readonly|off, can_edit}`
 - `POST /api/skills/parse` — `{markdown, filename}` → `{name, description, instructions, always}` without saving (importing into My skills)
+- `POST /api/skills/parse-zip` — multipart field `file` (a zip, at most 20 MB) → `{skills: [{name, description, instructions, always, file}], errors}` without saving
+- `POST /api/skills/export` — `{mine: [{name, description, instructions, always}], shared: true|false}` → a zip of `.md` files (`my-skills/`, `shared/`), header `X-Skills: <mine>,<shared>`
 - `POST /api/skills` — create a shared skill from `{name, description, instructions, always}`, or from a file with `{markdown, filename}`; `PUT /api/skills/<id>` — update; `DELETE /api/skills/<id>`. Returns the skill, or `{error}` with 400 (e.g. a name already used, instructions too long), 403 (`SKILLS_SHARED` is `off`, or `readonly` and the request isn't from the server's own PC) or 404
 - `GET /api/skills/<id>/export` — the skill as a `.md` file (`text/markdown`)
 
