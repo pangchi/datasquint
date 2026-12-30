@@ -279,6 +279,33 @@ textarea{flex:1;border:0;outline:0;resize:none;background:none;max-height:40vh;p
 #aiBanner small{color:var(--muted);white-space:nowrap}
 #aiBanner .btn{flex:none;padding:4px 12px}
 .brwrap{position:relative}
+/* skills: header switch + menu, library dialog */
+.skwrap{position:relative}
+#skToggle{display:flex;align-items:center;gap:6px;border:1px solid var(--line);background:var(--bg);border-radius:6px;padding:4px 10px;cursor:pointer;font-size:13px;color:var(--muted);max-width:220px}
+#skToggle #skLabel{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#skToggle .dot{width:8px;height:8px;border-radius:50%;background:var(--line);flex:none}
+#skToggle.on{border-color:var(--accent);color:var(--ink)}
+#skToggle.on .dot{background:var(--accent)}
+#skMenu{position:absolute;top:calc(100% + 6px);left:0;z-index:15;min-width:280px;max-width:380px;max-height:60vh;overflow-y:auto;background:var(--panel);border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.18);padding:6px}
+#skMenu label{display:flex;align-items:flex-start;gap:8px;padding:7px 8px;border-radius:6px;cursor:pointer;font-size:14px;margin:0;color:var(--ink)}
+#skMenu label:hover{background:var(--bg)}
+#skMenu label input{margin-top:3px}
+#skMenu label .sk{display:flex;flex-direction:column;min-width:0}
+#skMenu label .sk small{color:var(--muted);font-size:12px;line-height:1.35}
+#skMenu .always{color:var(--muted);font-size:11px;margin-left:auto;white-space:nowrap;padding-top:2px}
+#skMenu .sep{border-top:1px solid var(--line);margin:6px 0}
+#skMenu button{width:100%;text-align:left;background:none;border:0;padding:7px 8px;border-radius:6px;cursor:pointer;font-size:14px;color:var(--accent)}
+#skMenu button:hover{background:var(--bg)}
+#skMenu .empty{padding:8px;color:var(--muted);font-size:13px;line-height:1.4}
+#skDlg{width:min(940px,95vw)}
+#skDlg .dbgrid{grid-template-columns:240px 1fr}
+#skList{display:flex;flex-direction:column;gap:2px}
+#skList .conn small{white-space:nowrap}
+#skBody{min-height:260px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:13px;line-height:1.45}
+#skExport{text-decoration:none;color:var(--ink)}
+#skCount{float:right;font-size:12px;color:var(--muted)}
+#skCount.over{color:var(--danger)}
+.skillsnote{font-size:12px;color:var(--muted);padding:3px 7px}
 .brwrap[hidden],#settings label[hidden],#settings div[hidden]{display:none!important}
 #brToggle{display:flex;align-items:center;gap:6px;border:1px solid var(--line);background:var(--bg);border-radius:6px;padding:4px 10px;cursor:pointer;font-size:13px;color:var(--muted)}
 #brToggle .dot{width:8px;height:8px;border-radius:50%;background:var(--line)}
@@ -539,6 +566,7 @@ ol.steps time{color:var(--muted);font-variant-numeric:tabular-nums;margin-right:
     </button>
     <div id="footItems" class="footitems">
       <button id="openDb" title="Database"><svg class="ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg> Database</button>
+      <button id="openSkills" title="Skills: saved instructions the model follows"><svg class="ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 016.5 17H20V3H6.5A2.5 2.5 0 004 5.5v14z"/><path d="M4 19.5A2.5 2.5 0 006.5 22H20v-5M9 8h7M9 12h5"/></svg> Skills</button>
       <button id="openStorage" title="Storage"><svg class="ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="13" width="20" height="8" rx="2"/><path d="M5 13l2.5-8h9L19 13M6 17h.01M10 17h.01"/></svg> Storage</button>
       <button id="exportAll" title="Export all chats"><svg class="ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg> Export all chats</button>
       <button id="importBtn" title="Import chats"><svg class="ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3M7 8l5-5 5 5M5 21h14"/></svg> Import chats</button>
@@ -567,6 +595,10 @@ ol.steps time{color:var(--muted);font-variant-numeric:tabular-nums;margin-right:
     <div class="brwrap">
       <button id="brToggle" aria-haspopup="true" title="Let the model read and use the browser (Edge or Chrome) in this chat"><span class="dot"></span><span id="brLabel">Browser off</span><span class="caret">▾</span></button>
       <div id="brMenu" hidden></div>
+    </div>
+    <div class="skwrap">
+      <button id="skToggle" aria-haspopup="true" title="Saved instructions the model follows in this chat"><span class="dot"></span><span id="skLabel">Skills</span><span class="caret">▾</span></button>
+      <div id="skMenu" hidden></div>
     </div>
     <button class="tbbtn" id="tablesBtn" title="Browse the tables this chat can use">
       <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M3 15h18M9 4v16"/></svg>
@@ -681,6 +713,34 @@ ol.steps time{color:var(--muted);font-variant-numeric:tabular-nums;margin-right:
     <button class="btn" id="dbClose">Close</button>
     <button class="btn" id="connForce" hidden>Save anyway</button>
     <button class="btn primary" id="connSave">Test &amp; save</button>
+  </div>
+</dialog>
+<dialog id="skDlg" aria-labelledby="skH">
+  <h2 id="skH">Skills</h2>
+  <div class="dbgrid">
+    <div class="dbside">
+      <div id="skList"></div>
+      <button class="btn" id="skNew" type="button">+ New skill</button>
+      <button class="btn" id="skImport" type="button" title="Add skills from Markdown files (a Claude SKILL.md works too)">Import .md…</button>
+      <input type="file" id="skFile" accept=".md,.markdown,.txt,text/markdown,text/plain" multiple hidden>
+    </div>
+    <div class="dbform">
+      <div class="fieldnote">A skill is a set of instructions the model follows for one kind of task, for example how to write a monthly yield report, or the steps to save purchase request lines. Turn it on for a chat from <b>Skills</b> at the top, or mark it <b>Always on</b>. Skills are kept on this Datasquint server, so everyone using it shares them.</div>
+      <label for="skName">Name</label><input type="text" id="skName" maxlength="80" placeholder="e.g. Monthly yield report">
+      <label for="skDesc">When to use it <span class="fieldnote">(one line; helps the model, and you, pick it)</span></label>
+      <input type="text" id="skDesc" maxlength="500" placeholder="e.g. When I ask for the monthly yield report from the AOI tables">
+      <label for="skBody">Instructions <span id="skCount"></span></label>
+      <textarea id="skBody" spellcheck="false" placeholder="Write the steps, rules and output format, as you would brief a new colleague. Markdown is fine.&#10;&#10;1. Query the AOI results for the month …&#10;2. Group by line and product …&#10;3. Reply with a table, then three bullet points on the worst lines."></textarea>
+      <label class="check"><input type="checkbox" id="skAlways"> Always on: use it in every chat</label>
+      <label class="check"><input type="checkbox" id="skHere"> Use it in this chat</label>
+      <div class="fieldnote" id="skErr" style="color:var(--danger)" hidden></div>
+    </div>
+  </div>
+  <div class="row">
+    <button class="btn left danger" id="skDelete" type="button">Delete</button>
+    <a class="btn left" id="skExport" href="#" download title="Save this skill as a Markdown file">Export .md</a>
+    <button class="btn" id="skClose" type="button">Close</button>
+    <button class="btn primary" id="skSave" type="button">Save</button>
   </div>
 </dialog>
 <dialog id="keyPicker">
@@ -1294,6 +1354,14 @@ function msgEl(m, i){
     tk.title = "Tokens used for this reply: sent to the AI (in) and written by it (out)" + (m.parts > 1 ? ", over all parts" : "")
       + (m.usage.estimated ? ".\nEstimated: the AI service didn't report usage." : ".");
     tools.appendChild(tk); }
+  if (m.role !== "user" && m.content && !m.error) {
+    const sv = document.createElement("button"); sv.textContent = "Save as skill";
+    sv.title = "Start a new skill from this reply, e.g. steps or a report format worth reusing";
+    sv.onclick = () => openSkills(null, { instructions: m.content }); tools.appendChild(sv);
+  }
+  if (m.skills?.length) { const sk = document.createElement("span"); sk.className = "skillsnote";
+    sk.textContent = (m.skills.length > 1 ? "Skills: " : "Skill: ") + m.skills.join(", ");
+    sk.title = "Saved instructions sent with this question"; tools.appendChild(sk); }
   if (m.parts > 1) { const pn = document.createElement("span"); pn.className = "partsnote";
     pn.textContent = `Read in ${m.parts} parts`; pn.title = "Too large for one request, so the files were read in parts and combined";
     tools.appendChild(pn); }
@@ -1329,6 +1397,7 @@ function render(){
   setBusy();
   updateDbToggle();
   updateBrToggle();
+  updateSkToggle();
   const box = $("#messages"); box.innerHTML = "";
   const c = cur();
   $("#title").textContent = c?.title || "";
@@ -1405,6 +1474,7 @@ async function send(text, atts, c = cur()){
         temperature: state.settings.temperature,
         note_tokens: state.settings.noteTokens || undefined,
         dbs: chatDbs(c),
+        skills: chatSkills(c),
         browser: !!(c.browser && brCfg.available), visual: !!(c.browser && brCfg.available && brVisual()), manual: brTrack(),
         system: state.settings.system,
         messages: c.messages.slice(0, -1).filter(m => !m.error).map(({role, kind, content, attachments, removed}) => ({role, kind, attachments,
@@ -1426,6 +1496,7 @@ async function send(text, atts, c = cur()){
         if (ev.delta) { reply.content += ev.delta; job.status = ""; }
         if (ev.status) job.status = ev.status;
         if (ev.parts) reply.parts = ev.parts;
+        if (ev.skills) reply.skills = ev.skills;
         if (ev.notice) notify(ev.notice);
         if (ev.coverage) reply.coverage = ev.coverage;
         if (ev.usage) reply.usage = ev.usage;
@@ -1915,6 +1986,153 @@ function tableNote(x){
 }
 function connName(id){ return conns.find(x => x.id === id)?.name || id; }
 
+/* ---- Skills: saved instructions, kept on the server (skills.py), turned on per chat (c.skills) ---- */
+let skillsList = [], skillMax = 20000, skEditing = null;
+async function loadSkills(){
+  const r = await api("/api/skills");
+  if (r.error) { skillsList = []; return; }
+  skillsList = r.skills; skillMax = r.max_chars || skillMax;
+}
+function chatSkills(c = cur()){ return (c?.skills || []).filter(id => skillsList.some(s => s.id === id)); }
+const skillSlug = n => String(n).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+function updateSkToggle(){
+  const t = $("#skToggle"), ids = chatSkills(), always = skillsList.filter(s => s.always);
+  const on = [...new Set([...always.map(s => s.id), ...ids])].map(id => skillsList.find(s => s.id === id));
+  t.classList.toggle("on", on.length > 0);
+  $("#skLabel").textContent = !on.length ? "Skills" : on.length === 1 ? on[0].name : `${on.length} skills`;
+  t.title = !on.length ? (skillsList.length ? "Choose saved instructions for the model to follow in this chat" : "Save instructions the model follows for a kind of task")
+    : "Used in this chat: " + on.map(s => s.name + (s.always ? " (always on)" : "")).join(", ");
+}
+function setChatSkill(id, onoff){
+  let c = cur(); if (!c) { newChat(); c = cur(); }
+  c.skills = onoff ? [...new Set([...chatSkills(c), id])] : chatSkills(c).filter(i => i !== id);
+  save(); updateSkToggle();
+}
+function renderSkMenu(){
+  const m = $("#skMenu"), ids = chatSkills();
+  m.innerHTML = "";
+  if (!skillsList.length) m.innerHTML = `<div class="empty">No skills yet. A skill is a set of instructions the model follows for one kind of task: a report format, the steps of a procedure, house rules.</div>`;
+  skillsList.forEach(s => {
+    const l = document.createElement("label");
+    l.innerHTML = `<input type="checkbox"><span class="sk"><span></span><small></small></span>`;
+    l.querySelector(".sk span").textContent = s.name;
+    l.querySelector(".sk small").textContent = s.description;
+    const cb = l.querySelector("input");
+    if (s.always) {
+      cb.checked = cb.disabled = true;
+      const a = document.createElement("span"); a.className = "always"; a.textContent = "always on"; l.appendChild(a);
+      l.title = "Always on: used in every chat. Change it in Manage skills.";
+    } else {
+      cb.checked = ids.includes(s.id);
+      cb.onchange = () => setChatSkill(s.id, cb.checked);
+      l.title = "Tip: type /" + skillSlug(s.name) + " at the start of a message to turn it on";
+    }
+    m.appendChild(l);
+  });
+  const sep = document.createElement("div"); sep.className = "sep"; m.appendChild(sep);
+  const b = document.createElement("button"); b.textContent = skillsList.length ? "Manage skills…" : "New skill…";
+  b.onclick = () => { m.hidden = true; openSkills(skillsList.length ? undefined : null); }; m.appendChild(b);
+}
+$("#skToggle").onclick = e => {
+  e.stopPropagation();
+  const m = $("#skMenu"); m.hidden = !m.hidden;
+  if (!m.hidden) { renderSkMenu(); loadSkills().then(() => { if (!m.hidden) { renderSkMenu(); updateSkToggle(); } }); }
+};
+document.addEventListener("click", e => { if (!e.target.closest(".skwrap")) $("#skMenu").hidden = true; });
+/* "/monthly-yield-report what about May?" turns that skill on for the chat and sends the rest */
+function slashSkills(t){
+  let rest = t, hit = [];
+  for (;;) {
+    const mm = rest.match(/^\/([\w-]+)(\s+|$)/); if (!mm) break;
+    const s = skillsList.find(x => skillSlug(x.name) === mm[1].toLowerCase()); if (!s) break;
+    hit.push(s); rest = rest.slice(mm[0].length);
+  }
+  if (!hit.length) return null;
+  hit.forEach(s => { if (!s.always) setChatSkill(s.id, true); });
+  notify((hit.length > 1 ? "Skills on for this chat: " : "Skill on for this chat: ") + hit.map(s => s.name).join(", "));
+  return { rest: rest.trim() };
+}
+
+/* Manage skills dialog. openSkills() = first skill; openSkills(null, draft) = new one, e.g. from a reply */
+function openSkills(id, draft){
+  const d = $("#skDlg");
+  if (!d.open) d.showModal();
+  if (id === undefined) id = skEditing && skillsList.some(s => s.id === skEditing) ? skEditing : skillsList[0]?.id ?? null;
+  editSkill(id, draft);
+}
+function renderSkList(){
+  const list = $("#skList"); list.innerHTML = "";
+  if (!skillsList.length) list.innerHTML = `<div class="fieldnote">No skills yet.</div>`;
+  skillsList.forEach(s => {
+    const it = document.createElement("div"); it.className = "conn" + (s.id === skEditing ? " active" : "");
+    it.tabIndex = 0; it.innerHTML = `<span></span>${s.always ? "<small>always on</small>" : ""}`;
+    it.querySelector("span").textContent = s.name; it.title = s.description || s.name;
+    it.onclick = it.onkeydown = e => { if (e.type === "keydown" && e.key !== "Enter") return; editSkill(s.id); };
+    list.appendChild(it);
+  });
+}
+function skCount(){
+  const n = $("#skBody").value.length, el = $("#skCount");
+  el.textContent = `${n.toLocaleString()} / ${skillMax.toLocaleString()} characters`;
+  el.classList.toggle("over", n > skillMax);
+}
+function editSkill(id, draft){
+  const s = id ? skillsList.find(x => x.id === id) : null;
+  skEditing = s ? s.id : null;
+  const v = s || { name: "", description: "", instructions: "", always: false, ...(draft || {}) };
+  $("#skName").value = v.name; $("#skDesc").value = v.description; $("#skBody").value = v.instructions;
+  $("#skAlways").checked = !!v.always;
+  $("#skHere").checked = s ? chatSkills().includes(s.id) : !!cur();
+  $("#skHere").disabled = !!v.always || !cur();
+  $("#skHere").closest("label").title = !cur() ? "Open a chat first" : v.always ? "Always-on skills are in every chat" : "";
+  $("#skDelete").hidden = !s;
+  const ex = $("#skExport"); ex.hidden = !s;
+  if (s) { ex.href = `/api/skills/${s.id}/export`; ex.setAttribute("download", skillSlug(s.name) + ".md"); }
+  $("#skErr").hidden = true; skCount(); renderSkList();
+  (s ? $("#skBody") : $("#skName")).focus();
+}
+$("#skBody").oninput = skCount;
+$("#skAlways").onchange = () => { $("#skHere").disabled = $("#skAlways").checked || !cur(); };
+$("#skNew").onclick = () => editSkill(null);
+$("#skClose").onclick = () => $("#skDlg").close();
+$("#skDlg").addEventListener("close", () => { updateSkToggle(); if (cur()) render(); });
+$("#skSave").onclick = async () => {
+  const body = { name: $("#skName").value, description: $("#skDesc").value, instructions: $("#skBody").value, always: $("#skAlways").checked };
+  const r = await api(skEditing ? `/api/skills/${skEditing}` : "/api/skills",
+    { method: skEditing ? "PUT" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  if (r.error) { $("#skErr").textContent = r.error; $("#skErr").hidden = false; return; }
+  await loadSkills();
+  if (!r.always && !$("#skHere").disabled) setChatSkill(r.id, $("#skHere").checked);
+  notify(`Skill "${r.name}" saved` + (r.always ? " (always on)" : $("#skHere").checked && cur() ? ", on for this chat" : ""));
+  editSkill(r.id);
+};
+$("#skDelete").onclick = async () => {
+  const s = skillsList.find(x => x.id === skEditing); if (!s) return;
+  const a = await ask({ title: `Delete the skill "${s.name}"?`, body: "It is removed for everyone using this Datasquint server. Export it first if you may want it back." });
+  $("#skDlg").open || $("#skDlg").showModal();
+  if (!a.ok) return;
+  const r = await api(`/api/skills/${s.id}`, { method: "DELETE" });
+  if (r.error) { notify(r.error, true); return; }
+  state.chats.forEach(c => { if (c.skills) c.skills = c.skills.filter(i => i !== s.id); }); save();
+  await loadSkills(); skEditing = null; openSkills(); notify(`Skill "${s.name}" deleted`);
+};
+$("#openSkills").onclick = async () => { await loadSkills(); openSkills(skillsList.length ? undefined : null); };
+$("#skImport").onclick = () => $("#skFile").click();
+$("#skFile").onchange = async e => {
+  const files = [...e.target.files]; e.target.value = "";
+  let last = null; const bad = [];
+  for (const f of files) {
+    if (f.size > 1e6) { bad.push(`${f.name}: too big`); continue; }
+    const r = await api("/api/skills", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ markdown: await f.text(), filename: f.name }) });
+    if (r.error) bad.push(`${f.name}: ${r.error}`); else last = r;
+  }
+  await loadSkills();
+  if (last) editSkill(last.id); else renderSkList();
+  if (bad.length) { $("#skErr").textContent = "Not imported: " + bad.join(" · "); $("#skErr").hidden = false; }
+  else if (last) notify(files.length > 1 ? `${files.length} skills imported` : `Skill "${last.name}" imported`);
+};
+
 async function loadConnections(){
   const r = await api("/api/db/connections");
   if (r.error) { conns = []; return; }
@@ -2280,7 +2498,9 @@ function submit(){
   const job = jobOf(); if (job) { job.ctrl.abort(); return; }
   if (pending.some(p => p.status === "uploading")) return;
   const atts = pending.filter(p => p.status === "ready").map(p => p.meta);
-  const t = input.value.trim(); if (!t && !atts.length) return;
+  let t = input.value.trim(); if (!t && !atts.length) return;
+  const sl = slashSkills(t);
+  if (sl) { t = sl.rest; if (!t && !atts.length) { input.value = ""; autosize(); return; } }
   pending.forEach(p => p.preview && URL.revokeObjectURL(p.preview));
   pending = []; renderPending();
   input.value = ""; autosize(); send(t, atts);
@@ -3168,6 +3388,7 @@ $("#saveSettings").onclick = () => {
   sel.value = models.includes(state.model) ? state.model : (cfg.default_model || models[0]);
   if (!state.current && state.chats.length) state.current = state.chats[0].id;
   await loadConnections();
+  await loadSkills();
   render(); input.focus();
   api("/api/update").then(u => { if (!u.error || u.mode) showUpdate(u); });
   const used = [...new Set(state.chats.flatMap(c => chatDbs(c)))];

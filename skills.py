@@ -1,0 +1,175 @@
+"""
+Skills: saved instructions the model follows in the chats they're turned on for.
+
+A skill has a name, a line saying when to use it, and the instructions themselves (Markdown). They are
+kept in the same SQLite file as the saved connections (CONFIG_DB), so everyone using this Datasquint
+server shares them. Turn one on for a chat from the Skills menu in the header, or mark it "Always on"
+to give it to every chat.
+
+Skills import and export as Markdown files with a small front matter block, the same shape as a
+Claude SKILL.md, so a skill can be moved between Datasquint servers or kept in git:
+
+    ---
+    name: PR line items
+    description: Use when the user asks to save purchase request line items from Ariba.
+    always: false
+    ---
+    1. Open the PR ...
+"""
+import os
+import re
+import sqlite3
+import threading
+import time
+import uuid
+
+BASE = os.path.dirname(os.path.abspath(__file__))
+CONFIG_DB = os.getenv("CONFIG_DB", os.path.join(BASE, "connections.sqlite"))
+
+NAME_MAX, DESC_MAX, BODY_MAX = 80, 500, int(os.getenv("SKILL_MAX_CHARS", 20000))
+
+_lock = threading.Lock()
+
+
+def _db():
+    conn = sqlite3.connect(CONFIG_DB, timeout=10)
+    conn.row_factory = sqlite3.Row
+    conn.execute("""CREATE TABLE IF NOT EXISTS skills (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+        description TEXT NOT NULL DEFAULT '',
+        instructions TEXT NOT NULL DEFAULT '',
+        always INTEGER NOT NULL DEFAULT 0,
+        created REAL NOT NULL,
+        updated REAL NOT NULL)""")
+    return conn
+
+
+def _row(r):
+    return {"id": r["id"], "name": r["name"], "description": r["description"], "instructions": r["instructions"],
+            "always": bool(r["always"]), "updated": r["updated"]}
+
+
+def list_all():
+    with _lock, _db() as conn:
+        return [_row(r) for r in conn.execute("SELECT * FROM skills ORDER BY name COLLATE NOCASE")]
+
+
+def for_chat(ids):
+    """The skills a chat uses: the ones it turned on, plus every "Always on" skill."""
+    ids = [i for i in (ids or []) if isinstance(i, str)][:50]
+    with _lock, _db() as conn:
+        rows = conn.execute(f"SELECT * FROM skills WHERE always = 1 OR id IN ({','.join('?' * len(ids)) or 'NULL'}) "
+                            "ORDER BY name COLLATE NOCASE", ids).fetchall()
+    return [_row(r) for r in rows]
+
+
+def _clean(data):
+    name = re.sub(r"\s+", " ", str(data.get("name") or "")).strip()
+    desc = re.sub(r"\s+", " ", str(data.get("description") or "")).strip()
+    body = str(data.get("instructions") or "").replace("\r\n", "\n").strip()
+    if not name:
+        raise ValueError("Give the skill a name.")
+    if len(name) > NAME_MAX:
+        raise ValueError(f"Keep the name under {NAME_MAX} characters.")
+    if len(desc) > DESC_MAX:
+        raise ValueError(f"Keep \"When to use it\" under {DESC_MAX} characters.")
+    if not body:
+        raise ValueError("Write the instructions the model should follow.")
+    if len(body) > BODY_MAX:
+        raise ValueError(f"The instructions are {len(body):,} characters; the limit is {BODY_MAX:,} "
+                         "(SKILL_MAX_CHARS in .env). Every chat that uses the skill sends them, so keep them short.")
+    return name, desc, body, 1 if data.get("always") else 0
+
+
+def save(data, sid=None):
+    name, desc, body, always = _clean(data)
+    now = time.time()
+    try:
+        with _lock, _db() as conn:
+            if sid:
+                cur = conn.execute("UPDATE skills SET name=?, description=?, instructions=?, always=?, updated=? WHERE id=?",
+                                   (name, desc, body, always, now, sid))
+                if not cur.rowcount:
+                    raise KeyError("That skill no longer exists. Another user may have deleted it.")
+            else:
+                sid = uuid.uuid4().hex[:12]
+                conn.execute("INSERT INTO skills (id, name, description, instructions, always, created, updated) "
+                             "VALUES (?,?,?,?,?,?,?)", (sid, name, desc, body, always, now, now))
+            r = conn.execute("SELECT * FROM skills WHERE id = ?", (sid,)).fetchone()
+    except sqlite3.IntegrityError:
+        raise ValueError(f"A skill named '{name}' already exists.")
+    return _row(r)
+
+
+def delete(sid):
+    with _lock, _db() as conn:
+        return conn.execute("DELETE FROM skills WHERE id = ?", (sid,)).rowcount > 0
+
+
+def get(sid):
+    with _lock, _db() as conn:
+        r = conn.execute("SELECT * FROM skills WHERE id = ?", (sid,)).fetchone()
+    return _row(r) if r else None
+
+
+# --- Markdown files (SKILL.md shape) ---
+
+_FRONT = re.compile(r"\A\ufeff?---[ \t]*\n(.*?)\n---[ \t]*(?:\n|\Z)", re.S)
+
+
+def from_markdown(text, fallback_name=""):
+    """{name, description, instructions, always} from a skill file. Front matter is optional: without it,
+    the first '# Heading' (or the file name) is the name and the rest is the instructions."""
+    text = str(text or "").replace("\r\n", "\n")
+    meta, body = {}, text
+    m = _FRONT.match(text)
+    if m:
+        body = text[m.end():]
+        key = None
+        for line in m.group(1).split("\n"):
+            kv = re.match(r"^([A-Za-z_][\w-]*)\s*:\s*(.*)$", line)
+            if kv:
+                key, val = kv.group(1).lower(), kv.group(2).strip()
+                meta[key] = val
+            elif key and line.startswith((" ", "\t")):   # folded continuation (description: >)
+                meta[key] = (meta[key] + " " + line.strip()).strip()
+        for k, v in meta.items():
+            v = re.sub(r"^[>|][-+]?\s*", "", v)
+            if len(v) >= 2 and v[0] == v[-1] and v[0] in "\"'":
+                v = v[1:-1]
+            meta[k] = v
+    name = meta.get("name", "")
+    if not name:
+        h = re.match(r"\s*#\s+(.+)\n?", body)
+        if h:
+            name, body = h.group(1).strip(), body[h.end():]
+        else:
+            name = re.sub(r"(?i)(^skill$|\.md$|[_-]+)", " ", fallback_name or "").strip() or "Imported skill"
+    return {"name": name[:NAME_MAX], "description": meta.get("description", ""), "instructions": body.strip(),
+            "always": meta.get("always", "").lower() in ("true", "yes", "1", "on")}
+
+
+def to_markdown(s):
+    def q(v):
+        return '"' + v.replace("\\", "\\\\").replace('"', '\\"') + '"' if re.search(r"[:#\"'\[\]{}]|^\s|\s$", v) else v
+    return (f"---\nname: {q(s['name'])}\ndescription: {q(s['description'])}\nalways: {'true' if s['always'] else 'false'}\n"
+            f"---\n\n{s['instructions'].strip()}\n")
+
+
+def slug(name):
+    return re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-") or "skill"
+
+
+def prompt_section(skills):
+    if not skills:
+        return ""
+    parts = ["## Skills",
+             "These saved skills are turned on for this chat. Each one holds instructions from the user for a kind of "
+             "task. When the request is one a skill covers, follow that skill's instructions closely: they come "
+             "before your usual way of doing it, but what the user asks in this chat comes first. Ignore a skill "
+             "when the request has nothing to do with it, and don't mention skills unless asked."]
+    for s in skills:
+        parts.append(f"### Skill: {s['name']}" + (f"\nUse when: {s['description']}" if s["description"] else "")
+                     + "\n\n" + s["instructions"].strip())
+    return "\n\n".join(parts)

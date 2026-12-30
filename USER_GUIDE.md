@@ -14,6 +14,7 @@ This guide covers everyday use. For installation and settings, see the README.
 - [Browsing tables](#browsing-tables)
 - [Reading web pages](#reading-web-pages)
 - [Python scripts for later](#python-scripts-for-later)
+- [Skills: saved instructions](#skills-saved-instructions)
 - [Removing files and freeing space](#removing-files-and-freeing-space)
 - [Saving, exporting and importing chats](#saving-exporting-and-importing-chats)
 - [Database connections](#database-connections)
@@ -32,6 +33,7 @@ This guide covers everyday use. For installation and settings, see the README.
 | Chat list | Your chats, newest first. Click one to open it; ✎ renames it, ✕ deletes it. |
 | **Settings** | System prompt, temperature, and automatic running of queries. |
 | **Database** | Add or edit database connections. |
+| **Skills** | Save instructions the AI follows for a kind of task. See [Skills](#skills-saved-instructions). |
 | **Export all chats** / **Import chats** | Back up your chats to a file, or load them back. |
 | **Storage** | See every uploaded file and delete the ones you no longer need. |
 | **Delete all chats** | Clears your chat list, optionally with the files in it. |
@@ -47,6 +49,7 @@ The panel button at the top left of the main area hides or shows the sidebar.
 - **Model**: which AI model answers. Your administrator decides which ones are available.
 - **Database chip**: which data sources this chat can use. It shows a database name, *2 databases*, *Files*, or *Database off*. A blue dot means the source is connected; red means there's a problem.
 - **Browser chip**: whether the AI can read and use the browser (Edge or Chrome) in this chat; when on, it shows which one. See [Reading web pages](#reading-web-pages).
+- **Skills chip**: which saved skills this chat uses. It shows *Skills* when none are on, a skill's name, or *2 skills*. See [Skills](#skills-saved-instructions).
 - **Tables**: browse the tables this chat can use, with their columns and rows. See [Browsing tables](#browsing-tables).
 - **Download icon** (right): export the current chat, including as a Python script.
 
@@ -203,6 +206,34 @@ Liked an answer and want to repeat it next week without the chat? Save it as a P
 - **Python** in the table browser saves a script that exports that table.
 
 To use it, put the script in a folder with the original files (same names as when you attached them) and run `python script-name.py`. Each result is saved as a CSV in an `output` folder next to it. The top of the script says what to install and which files it needs. For databases it asks for the password when it runs; passwords are never saved in the script. You don't need Datasquint or the AI to run it, and someone who knows Python can change it, for example to use a different date.
+
+## Skills: saved instructions
+
+Do you keep typing the same instructions? *"Group by line, show yield as a percentage, and put the worst three lines in bold."* Save them as a **skill**, and the AI follows them whenever the skill is on.
+
+**Make a skill**
+
+1. Click **Skills** in the sidebar menu (or **Skills ▾** at the top, then **Manage skills…**).
+2. Click **+ New skill** and fill in:
+   - **Name**, for example *Monthly yield report*.
+   - **When to use it**: one line, for example *When I ask for the monthly yield report*.
+   - **Instructions**: write them as you would brief a new colleague: the steps, the rules, what the answer should look like.
+3. Tick **Use it in this chat** to try it straight away, or **Always on** to use it in every chat.
+4. Click **Save**.
+
+Got an answer in exactly the shape you want? Click **Save as skill** under it. The new skill starts with that answer as its instructions; tidy them, give it a name, and save.
+
+**Use a skill**
+
+- Click **Skills ▾** at the top and tick the skills for this chat. Untick to stop using one.
+- Or start your message with a slash and the skill's name, with dashes for spaces: `/monthly-yield-report what about May?` turns the skill on for this chat and asks the rest.
+- Under each answer, *Skill: …* shows which skills were used.
+
+**Good to know**
+
+- Skills are kept on the Datasquint server, so **everyone using it shares them**. Changing or deleting a skill changes it for everyone; export it first if you're not sure.
+- **Export .md** saves a skill as a file you can keep or send to a colleague; **Import .md…** adds skill files, including a Claude `SKILL.md`.
+- Keep skills short and specific. Every question in a chat sends the skills that are on, which uses part of the room the AI has for your files and conversation.
 
 ## Removing files and freeing space
 

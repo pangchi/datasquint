@@ -1,6 +1,6 @@
 # Datasquint
 
-**Version 2.28.5** · [Changelog](CHANGELOG.md)
+**Version 2.29.0** · [Changelog](CHANGELOG.md)
 
 Ask questions about your PostgreSQL databases and your CSV and Excel files in plain language. Datasquint is a ChatGPT-style web app (Flask) that works with any OpenAI-compatible model: the model writes read-only SQL, the app runs it, and the model answers from the results. It can also read files you attach, from single documents to zipped projects.
 
@@ -24,6 +24,7 @@ Ask questions about your PostgreSQL databases and your CSV and Excel files in pl
 - [Browsing tables](#browsing-tables)
 - [Reading web pages](#reading-web-pages)
 - [Python scripts for offline use](#python-scripts-for-offline-use)
+- [Skills](#skills)
 - [Removing files and freeing space](#removing-files-and-freeing-space)
 - [Large requests](#large-requests)
 - [Saving, exporting and importing chats](#saving-exporting-and-importing-chats)
@@ -373,6 +374,17 @@ python weekly_qa_check.py --data D:/exports --out D:/results --only 2 --show 20
 - The script sets its database sessions read-only and runs the SQL exactly as written. It's plain Python, so you can edit it: change a date filter, add a step, schedule it.
 - Tables from files uploaded before 2.2.0 have no recorded layout; they're rebuilt the standard way (whole file or whole sheet), and the script's header says which ones.
 
+## Skills
+
+A skill is a set of saved instructions the model follows for one kind of task: the format of a monthly yield report, the steps to save purchase request lines, house rules for answering about a production line. Write it once and turn it on whenever you need it, instead of pasting the same instructions into every chat.
+
+- **Manage skills**: **Skills** in the sidebar menu, or **Skills ▾ → Manage skills…** in the header. Each skill has a **name**, a line saying **when to use it**, and the **instructions** (Markdown, up to `SKILL_MAX_CHARS`, 20,000 by default).
+- **Use one in a chat**: tick it in the header's **Skills ▾** menu, tick **Use it in this chat** when saving it, or start a message with `/its-name` (for example `/monthly-yield-report what about May?`): that turns the skill on for the chat and sends the rest. Mark a skill **Always on** to give it to every chat.
+- **From a good answer**: **Save as skill** under a reply starts a new skill with that reply as its instructions, to tidy and name.
+- **Share and back up**: **Export .md** saves a skill as a Markdown file with a short front matter (`name`, `description`, `always`); **Import .md…** adds one or more. A Claude `SKILL.md` imports as is; a file without front matter takes its first `# Heading`, or its file name, as the name.
+
+Skills are kept on the server in `connections.sqlite` (`CONFIG_DB`, table `skills`), so everyone using the same Datasquint server shares them, and updates leave them alone. Chats remember which skills they turned on. The skills in use are added to the system prompt after your own system prompt, with an instruction to follow a skill when the request is one it covers; under each reply, *Skill: …* shows which were sent.
+
 ## Removing files and freeing space
 
 Uploads are kept on the server in `uploads/<id>/` (the original file, plus `tables.duckdb` for CSV/Excel) until something deletes them. A 200 MB CSV takes about 225 MB; a 1.46 GB one about 1.95 GB, or 1.17 GB if uploaded as `.csv.gz`. There are three ways to remove them, and every one asks for confirmation first.
@@ -407,7 +419,7 @@ No single request to the model is larger than `MAX_SEND_CHARS` (default 100,000 
 
 1. The file text is split into parts that fit. Files are kept together where possible; large files are cut at line breaks into labelled sections.
 2. Each part is sent as its own request with your question, and the model writes notes on what's relevant.
-   - **Empty notes** (common with thinking models such as Qwen3 or DeepSeek-R1, whose reasoning can use up the `PART_NOTE_TOKENS` reply length) are asked for again with four times the room (at most 16,000 tokens); still empty, the part is read in two halves. `<think>` reasoning is stripped from notes.
+   - **Empty notes** (common with thinking models such as Qwen3 or DeepSeek-R1, whose reasoning can use up the `PART_NOTE_TOKENS` reply length) are asked for again with four times the room (at most 32,000 tokens); still empty, the part is read in two halves. `<think>` reasoning is stripped from notes.
    - If a part still gives nothing, its notes say so and the final answer is told to say which part is missing. Under the answer, a note says why: if the model **ran out of room** (`finish_reason: length`, typically reasoning), it suggests a bigger **Notes per part** (half as much again as the most it was given) with a **Use N tokens and ask again** button that changes the setting and regenerates; if it **answered with nothing** without running out of room, it says a bigger setting won't help and points at the AI server (e.g. vLLM's `--reasoning-parser`) or a content filter. The default `PART_NOTE_TOKENS` of 6000 leaves room for thinking models' reasoning; **Settings → Notes per part (tokens)** changes it for one browser (500–32,000; blank = the server's default), sent with each request.
 3. A final request combines the notes, merging them in extra rounds if needed, and the answer streams back.
 
@@ -518,7 +530,8 @@ Settings go in `.env` (see `env.example`). Restart `python app.py` after changin
 | `MAX_SEND_CHARS` | `100000` | Largest single request to the model. Set it to about 3 × the model's context in tokens |
 | `TOOL_RESULTS_KEPT` | `4` | Browser and query results sent in full; older ones are shortened and their table previews left out |
 | `BROWSER_RESULT_CHARS` | `6000` | Most characters of extracted table rows shown to the model per result (the file has them all) |
-| `PART_NOTE_TOKENS` | `6000` | Default length of each part's notes when splitting; room for thinking models' reasoning (an empty part is retried with 4×, up to 16,000). Each browser can override it in **Settings → Notes per part** (500–32,000) |
+| `PART_NOTE_TOKENS` | `6000` | Default length of each part's notes when splitting; room for thinking models' reasoning (an empty part is retried with 4×, up to 32,000). Each browser can override it in **Settings → Notes per part** (500–32,000) |
+| `SKILL_MAX_CHARS` | `20000` | Longest instructions a skill may have. Every chat that uses a skill sends its instructions with each question |
 | `UPLOAD_DIR` | `./uploads` | Where uploads are stored |
 
 **Server**
@@ -651,6 +664,7 @@ First look in the [error log](#error-log) for lines from the time it happened; t
 app.py               Flask app: chat streaming, uploads, splitting, API routes
 db.py                PostgreSQL: connections, schema, read-only queries, prompts
 store.py             Saved connections in SQLite, secrets encrypted
+skills.py            Skills: saved instructions in SQLite, Markdown import/export, the prompt section
 ssh_tunnel.py        SSH tunnels (port forwarding) to reach databases
 filesql.py           SQL over attached CSV/TSV/Excel/Parquet/.csv.gz files (DuckDB, read-only sandbox)
 browser.py           Drives Microsoft Edge or Google Chrome with Selenium; reads pages as text with numbered elements and tables
@@ -680,7 +694,7 @@ All responses are JSON unless noted.
 
 **Chat**
 
-- `POST /api/chat` — body `{messages, model, temperature, system, dbs, browser}`. `browser: true` adds the browser instructions and the current page to the system prompt. User messages may include `attachments: [{id}]`; `dbs` is a list of connection ids whose notes, schemas and query instructions are added to the system prompt. Returns `application/x-ndjson`: `{"delta": text}` lines, plus `{"parts": n}` and `{"status": text}` when splitting, then `{"usage": {prompt, completion, estimated}}` and `{"done": true}`, or `{"error": text}`.
+- `POST /api/chat` — body `{messages, model, temperature, system, dbs, skills, browser, note_tokens}`. `skills` is a list of skill ids; they and every always-on skill are added to the system prompt, and the stream starts with `{"skills": [names]}`. `browser: true` adds the browser instructions and the current page to the system prompt. User messages may include `attachments: [{id}]`; `dbs` is a list of connection ids whose notes, schemas and query instructions are added to the system prompt. Returns `application/x-ndjson`: `{"delta": text}` lines, plus `{"parts": n}` and `{"status": text}` when splitting, then `{"usage": {prompt, completion, estimated}}` and `{"done": true}`, or `{"error": text}`.
 - `GET /api/models` — `{models}`
 - `GET /api/ai/status[?refresh=1]` — whether the AI server answers: `{state: ok|unreachable|auth|error, message, reason, base_url, model, ms, checked_at}`; cached for 10 s unless `refresh=1`. A failed `/api/chat` reply caused by the server being unreachable or rejecting the key has `ai_down: true` or `ai_auth: true` beside `error`.
 - `GET /api/config` — default model, system prompt, base URL, upload limit, allowed extensions
@@ -701,6 +715,12 @@ All responses are JSON unless noted.
 - `GET /api/browser/tabs` — `{tabs: [{index, title, url, current, shown}]}`; `POST /api/browser/tab` `{index}` — make that tab the AI's and bring it to the front
 - `GET /api/browser/manual[?limit=]` — `{tracking, steps: [{t, ev, text, url, title}]}`, the user's own steps in the window; `POST /api/browser/manual/clear`
 - `GET /api/browser/screenshot` — `{image}` (PNG, base64); `GET /api/browser/page[?part=]` — `{text, chars}`, the page text the model gets
+
+**Skills**
+
+- `GET /api/skills` — `{skills: [{id, name, description, instructions, always, updated}], max_chars}`
+- `POST /api/skills` — create from `{name, description, instructions, always}`, or from a file with `{markdown, filename}`; `PUT /api/skills/<id>` — update; `DELETE /api/skills/<id>`. Returns the skill, or `{error}` with 400 (e.g. a name already used, instructions too long) or 404
+- `GET /api/skills/<id>/export` — the skill as a `.md` file (`text/markdown`)
 
 **Help and version**
 

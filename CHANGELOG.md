@@ -8,6 +8,14 @@ All notable changes to Datasquint (called pgPeek up to 1.4.0). Versions follow `
 
 The version is set in `version.py`. It's shown at the bottom of the sidebar and on the Help page, returned by `/api/version`, and recorded in chat exports.
 
+## 2.29.0 — 2026-12-30
+
+### Added
+- **Skills: saved instructions the model follows.** Give a skill a name, a line saying when to use it, and the instructions (a report format, the steps of a procedure, house rules). Turn skills on per chat from the new **Skills ▾** chip in the header, by starting a message with `/skill-name`, or mark one **Always on** for every chat. **Save as skill** under a reply starts one from that reply. Skills import and export as Markdown files (a Claude `SKILL.md` imports as is). They are kept on the server in `connections.sqlite`, shared by everyone using it, and added to the system prompt after your own; under each reply, *Skill: …* shows which were sent. New setting `SKILL_MAX_CHARS` (20,000).
+
+### Fixed
+- README said an empty part's retry goes up to 16,000 tokens; since 2.28.5 it is 32,000.
+
 ## 2.28.5 — 2026-12-29
 
 ### Added

@@ -54,6 +54,7 @@ import db
 import docconvert
 import filesql
 import scriptgen
+import skills
 import updater
 import usage
 import webtools
@@ -1355,6 +1356,55 @@ def _err(e, code=400):
     return jsonify(error=str(e).strip().strip("'")), code
 
 
+@app.get("/api/skills")
+def skills_list():
+    try:
+        return jsonify(skills=skills.list_all(), max_chars=skills.BODY_MAX)
+    except Exception as e:
+        return _err(e, 500)
+
+
+@app.post("/api/skills")
+def skills_create():
+    """A new skill, from the form ({name, description, instructions, always}) or a file ({markdown, filename})."""
+    data = request.get_json(force=True) or {}
+    try:
+        if "markdown" in data:
+            data = skills.from_markdown(data["markdown"], data.get("filename", ""))
+        s = skills.save(data)
+        clog.info("Skill '%s' saved", s["name"])
+        return jsonify(s)
+    except Exception as e:
+        return _err(e)
+
+
+@app.put("/api/skills/<sid>")
+def skills_update(sid):
+    try:
+        return jsonify(skills.save(request.get_json(force=True) or {}, sid=sid))
+    except KeyError as e:
+        return _err(e, 404)
+    except Exception as e:
+        return _err(e)
+
+
+@app.delete("/api/skills/<sid>")
+def skills_delete(sid):
+    try:
+        return jsonify(ok=skills.delete(sid))
+    except Exception as e:
+        return _err(e)
+
+
+@app.get("/api/skills/<sid>/export")
+def skills_export(sid):
+    s = skills.get(sid)
+    if not s:
+        return _err(KeyError("That skill no longer exists."), 404)
+    return Response(skills.to_markdown(s), mimetype="text/markdown; charset=utf-8",
+                    headers={"Content-Disposition": f'attachment; filename="{skills.slug(s["name"])}.md"'})
+
+
 @app.get("/api/db/connections")
 def db_list():
     try:
@@ -1884,6 +1934,13 @@ def chat():
         req_notes = 0
     req_notes = min(NOTE_TOKENS_MAX, max(NOTE_TOKENS_MIN, req_notes)) if req_notes else None
     system = (data.get("system") or "").strip()
+    try:                    # Skills turned on for this chat, plus every "Always on" skill
+        used_skills = skills.for_chat(data.get("skills"))
+    except Exception as e:
+        clog.warning("Skills unavailable for a chat: %s", e)
+        used_skills = []
+    if used_skills:
+        system = (system + "\n\n" + skills.prompt_section(used_skills)).strip()
 
     dbs = [d for d in (data.get("dbs") or []) if isinstance(d, str)]
     tables = file_tables(chat_file_ids(raw))
@@ -1919,6 +1976,8 @@ def chat():
         nonlocal messages
         t0, size = time.time(), char_len(messages)
         tally = usage.Tally()
+        if used_skills:
+            yield ndjson({"skills": [s["name"] for s in used_skills]})
         try:
             if size <= MAX_SEND_CHARS:
                 try:
