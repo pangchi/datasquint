@@ -376,14 +376,25 @@ python weekly_qa_check.py --data D:/exports --out D:/results --only 2 --show 20
 
 ## Skills
 
-A skill is a set of saved instructions the model follows for one kind of task: the format of a monthly yield report, the steps to save purchase request lines, house rules for answering about a production line. Write it once and turn it on whenever you need it, instead of pasting the same instructions into every chat.
+A skill is a set of saved instructions the model follows for one kind of task: the format of a monthly yield report, the steps to save purchase request lines, how answers should be written. Write it once and turn it on when you need it, instead of pasting the same instructions into every chat. The [user guide](USER_GUIDE.md#skills-saved-instructions) explains them for everyday users, with examples and writing tips.
 
-- **Manage skills**: **Skills** in the sidebar menu, or **Skills ▾ → Manage skills…** in the header. Each skill has a **name**, a line saying **when to use it**, and the **instructions** (Markdown, up to `SKILL_MAX_CHARS`, 20,000 by default).
-- **Use one in a chat**: tick it in the header's **Skills ▾** menu, tick **Use it in this chat** when saving it, or start a message with `/its-name` (for example `/monthly-yield-report what about May?`): that turns the skill on for the chat and sends the rest. Mark a skill **Always on** to give it to every chat.
-- **From a good answer**: **Save as skill** under a reply starts a new skill with that reply as its instructions, to tidy and name.
-- **Share and back up**: **Export .md** saves a skill as a Markdown file with a short front matter (`name`, `description`, `always`); **Import .md…** adds one or more. A Claude `SKILL.md` imports as is; a file without front matter takes its first `# Heading`, or its file name, as the name.
+**Two kinds**
 
-Skills are kept on the server in `connections.sqlite` (`CONFIG_DB`, table `skills`), so everyone using the same Datasquint server shares them, and updates leave them alone. Chats remember which skills they turned on. The skills in use are added to the system prompt after your own system prompt, with an instruction to follow a skill when the request is one it covers; under each reply, *Skill: …* shows which were sent.
+| | My skills | Shared |
+|---|---|---|
+| Kept | In the browser (localStorage, with the chats) | On the server: `connections.sqlite` (`CONFIG_DB`), table `skills` |
+| Who sees them | Only that browser | Everyone using this Datasquint server |
+| Who can change them | The owner | Set by `SKILLS_SHARED`: anyone (`on`, default), only the PC running Datasquint (`readonly`), or nobody, no shared skills (`off`) |
+| Backup | **Export all chats** includes them; **Import chats** restores them | Back up `connections.sqlite`; updates leave it alone |
+
+**Using them**
+
+- **Manage**: **Skills** in the sidebar menu, or **Skills ▾ → Manage skills…** in the header. Each skill has a **name**, a line saying **when to use it**, and the **instructions** (Markdown, up to `SKILL_MAX_CHARS`, 20,000 by default). **Where** chooses My skills or Shared; changing it on a saved skill moves it (or, for a shared skill you can't change, saves your own copy). **How to use skills** at the top of the dialog has a short how-to and four examples to start from.
+- **Turn on in a chat**: tick it in the header's **Skills ▾** menu, or start a message with `/its-name` (for example `/monthly-yield-report what about May?`): that turns the skill on for the chat and sends the rest. **Always on** gives it to every chat.
+- **From a good answer**: **Save as skill** under a reply starts a new skill with that reply as its instructions.
+- **Files**: **Export .md** saves a skill as Markdown with a short front matter (`name`, `description`, `always`); **Import .md…** adds files to My skills. A Claude `SKILL.md` imports as is; a file without front matter takes its first `# Heading`, or its file name, as the name.
+
+The skills in use go into the system prompt after your own system prompt, with an instruction to follow a skill when the request is one it covers. The page sends My skills' text with each request (`local_skills`) and shared ones by id. Under each reply, *Skill: …* shows which were sent.
 
 ## Removing files and freeing space
 
@@ -532,6 +543,7 @@ Settings go in `.env` (see `env.example`). Restart `python app.py` after changin
 | `BROWSER_RESULT_CHARS` | `6000` | Most characters of extracted table rows shown to the model per result (the file has them all) |
 | `PART_NOTE_TOKENS` | `6000` | Default length of each part's notes when splitting; room for thinking models' reasoning (an empty part is retried with 4×, up to 32,000). Each browser can override it in **Settings → Notes per part** (500–32,000) |
 | `SKILL_MAX_CHARS` | `20000` | Longest instructions a skill may have. Every chat that uses a skill sends its instructions with each question |
+| `SKILLS_SHARED` | `on` | Shared skills: `on` (anyone may add, change or delete them), `readonly` (only from the PC running Datasquint; others use them and keep their own in My skills), `off` (My skills only) |
 | `UPLOAD_DIR` | `./uploads` | Where uploads are stored |
 
 **Server**
@@ -664,7 +676,7 @@ First look in the [error log](#error-log) for lines from the time it happened; t
 app.py               Flask app: chat streaming, uploads, splitting, API routes
 db.py                PostgreSQL: connections, schema, read-only queries, prompts
 store.py             Saved connections in SQLite, secrets encrypted
-skills.py            Skills: saved instructions in SQLite, Markdown import/export, the prompt section
+skills.py            Skills: shared ones in SQLite, checks for My skills sent by the page, Markdown import/export, the prompt section
 ssh_tunnel.py        SSH tunnels (port forwarding) to reach databases
 filesql.py           SQL over attached CSV/TSV/Excel/Parquet/.csv.gz files (DuckDB, read-only sandbox)
 browser.py           Drives Microsoft Edge or Google Chrome with Selenium; reads pages as text with numbered elements and tables
@@ -694,7 +706,7 @@ All responses are JSON unless noted.
 
 **Chat**
 
-- `POST /api/chat` — body `{messages, model, temperature, system, dbs, skills, browser, note_tokens}`. `skills` is a list of skill ids; they and every always-on skill are added to the system prompt, and the stream starts with `{"skills": [names]}`. `browser: true` adds the browser instructions and the current page to the system prompt. User messages may include `attachments: [{id}]`; `dbs` is a list of connection ids whose notes, schemas and query instructions are added to the system prompt. Returns `application/x-ndjson`: `{"delta": text}` lines, plus `{"parts": n}` and `{"status": text}` when splitting, then `{"usage": {prompt, completion, estimated}}` and `{"done": true}`, or `{"error": text}`.
+- `POST /api/chat` — body `{messages, model, temperature, system, dbs, skills, local_skills, browser, note_tokens}`. `skills` is a list of shared skill ids; `local_skills` is `[{name, description, instructions}]` from My skills (at most 20). They and every always-on shared skill are added to the system prompt, and the stream starts with `{"skills": [names]}`. `browser: true` adds the browser instructions and the current page to the system prompt. User messages may include `attachments: [{id}]`; `dbs` is a list of connection ids whose notes, schemas and query instructions are added to the system prompt. Returns `application/x-ndjson`: `{"delta": text}` lines, plus `{"parts": n}` and `{"status": text}` when splitting, then `{"usage": {prompt, completion, estimated}}` and `{"done": true}`, or `{"error": text}`.
 - `GET /api/models` — `{models}`
 - `GET /api/ai/status[?refresh=1]` — whether the AI server answers: `{state: ok|unreachable|auth|error, message, reason, base_url, model, ms, checked_at}`; cached for 10 s unless `refresh=1`. A failed `/api/chat` reply caused by the server being unreachable or rejecting the key has `ai_down: true` or `ai_auth: true` beside `error`.
 - `GET /api/config` — default model, system prompt, base URL, upload limit, allowed extensions
@@ -718,8 +730,9 @@ All responses are JSON unless noted.
 
 **Skills**
 
-- `GET /api/skills` — `{skills: [{id, name, description, instructions, always, updated}], max_chars}`
-- `POST /api/skills` — create from `{name, description, instructions, always}`, or from a file with `{markdown, filename}`; `PUT /api/skills/<id>` — update; `DELETE /api/skills/<id>`. Returns the skill, or `{error}` with 400 (e.g. a name already used, instructions too long) or 404
+- `GET /api/skills` — shared skills: `{skills: [{id, name, description, instructions, always, updated}], max_chars, shared: on|readonly|off, can_edit}`
+- `POST /api/skills/parse` — `{markdown, filename}` → `{name, description, instructions, always}` without saving (importing into My skills)
+- `POST /api/skills` — create a shared skill from `{name, description, instructions, always}`, or from a file with `{markdown, filename}`; `PUT /api/skills/<id>` — update; `DELETE /api/skills/<id>`. Returns the skill, or `{error}` with 400 (e.g. a name already used, instructions too long), 403 (`SKILLS_SHARED` is `off`, or `readonly` and the request isn't from the server's own PC) or 404
 - `GET /api/skills/<id>/export` — the skill as a `.md` file (`text/markdown`)
 
 **Help and version**

@@ -1356,17 +1356,51 @@ def _err(e, code=400):
     return jsonify(error=str(e).strip().strip("'")), code
 
 
+def _from_server_pc():
+    return request.remote_addr in ("127.0.0.1", "::1")
+
+
+def _shared_editable():
+    return skills.SHARED == "on" or (skills.SHARED == "readonly" and _from_server_pc())
+
+
+def _shared_refused():
+    if skills.SHARED == "off":
+        return jsonify(error="Shared skills are turned off on this server (SKILLS_SHARED=off). Use My skills."), 403
+    if not _shared_editable():
+        return jsonify(error="Shared skills can only be changed on the PC running Datasquint (SKILLS_SHARED=readonly). "
+                             "Save a copy in My skills instead."), 403
+    return None
+
+
 @app.get("/api/skills")
 def skills_list():
+    """Shared skills, and whether this browser may change them."""
     try:
-        return jsonify(skills=skills.list_all(), max_chars=skills.BODY_MAX)
+        return jsonify(skills=skills.list_all() if skills.SHARED != "off" else [], max_chars=skills.BODY_MAX,
+                       shared=skills.SHARED, can_edit=_shared_editable())
     except Exception as e:
         return _err(e, 500)
 
 
+@app.post("/api/skills/parse")
+def skills_parse():
+    """Read a skill file without saving it: for importing into My skills, which the browser keeps."""
+    data = request.get_json(force=True) or {}
+    s = skills.from_markdown(data.get("markdown", ""), data.get("filename", ""))
+    try:
+        skills._clean(s)
+    except ValueError as e:
+        return _err(e)
+    return jsonify(s)
+
+
 @app.post("/api/skills")
 def skills_create():
-    """A new skill, from the form ({name, description, instructions, always}) or a file ({markdown, filename})."""
+    """A new shared skill, from the form ({name, description, instructions, always}) or a file ({markdown, filename})."""
+    refused = _shared_refused()
+    if refused:
+        return refused
     data = request.get_json(force=True) or {}
     try:
         if "markdown" in data:
@@ -1380,6 +1414,9 @@ def skills_create():
 
 @app.put("/api/skills/<sid>")
 def skills_update(sid):
+    refused = _shared_refused()
+    if refused:
+        return refused
     try:
         return jsonify(skills.save(request.get_json(force=True) or {}, sid=sid))
     except KeyError as e:
@@ -1390,6 +1427,9 @@ def skills_update(sid):
 
 @app.delete("/api/skills/<sid>")
 def skills_delete(sid):
+    refused = _shared_refused()
+    if refused:
+        return refused
     try:
         return jsonify(ok=skills.delete(sid))
     except Exception as e:
@@ -1934,11 +1974,11 @@ def chat():
         req_notes = 0
     req_notes = min(NOTE_TOKENS_MAX, max(NOTE_TOKENS_MIN, req_notes)) if req_notes else None
     system = (data.get("system") or "").strip()
-    try:                    # Skills turned on for this chat, plus every "Always on" skill
-        used_skills = skills.for_chat(data.get("skills"))
+    used_skills = skills.from_browser(data.get("local_skills"))   # "My skills", kept in the browser
+    try:                    # shared skills turned on for this chat, plus every "Always on" one
+        used_skills += skills.for_chat(data.get("skills"))
     except Exception as e:
-        clog.warning("Skills unavailable for a chat: %s", e)
-        used_skills = []
+        clog.warning("Shared skills unavailable for a chat: %s", e)
     if used_skills:
         system = (system + "\n\n" + skills.prompt_section(used_skills)).strip()
 

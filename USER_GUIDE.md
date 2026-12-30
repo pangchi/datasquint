@@ -34,7 +34,7 @@ This guide covers everyday use. For installation and settings, see the README.
 | **Settings** | System prompt, temperature, and automatic running of queries. |
 | **Database** | Add or edit database connections. |
 | **Skills** | Save instructions the AI follows for a kind of task. See [Skills](#skills-saved-instructions). |
-| **Export all chats** / **Import chats** | Back up your chats to a file, or load them back. |
+| **Export all chats** / **Import chats** | Back up your chats and My skills to a file, or load them back. |
 | **Storage** | See every uploaded file and delete the ones you no longer need. |
 | **Delete all chats** | Clears your chat list, optionally with the files in it. |
 
@@ -49,7 +49,7 @@ The panel button at the top left of the main area hides or shows the sidebar.
 - **Model**: which AI model answers. Your administrator decides which ones are available.
 - **Database chip**: which data sources this chat can use. It shows a database name, *2 databases*, *Files*, or *Database off*. A blue dot means the source is connected; red means there's a problem.
 - **Browser chip**: whether the AI can read and use the browser (Edge or Chrome) in this chat; when on, it shows which one. See [Reading web pages](#reading-web-pages).
-- **Skills chip**: which saved skills this chat uses. It shows *Skills* when none are on, a skill's name, or *2 skills*. See [Skills](#skills-saved-instructions).
+- **Skills chip**: which saved skills (yours and shared ones) this chat uses. It shows *Skills* when none are on, a skill's name, or *2 skills*. See [Skills](#skills-saved-instructions).
 - **Tables**: browse the tables this chat can use, with their columns and rows. See [Browsing tables](#browsing-tables).
 - **Download icon** (right): export the current chat, including as a Python script.
 
@@ -209,31 +209,59 @@ To use it, put the script in a folder with the original files (same names as whe
 
 ## Skills: saved instructions
 
-Do you keep typing the same instructions? *"Group by line, show yield as a percentage, and put the worst three lines in bold."* Save them as a **skill**, and the AI follows them whenever the skill is on.
+Do you keep typing the same instructions? *"Group by line, show yield as a percentage, and put the worst three lines in bold."* Save them once as a **skill**, and the AI follows them in every chat where the skill is on.
 
-**Make a skill**
+### What makes a good skill
+
+A skill is worth making for anything you ask for more than twice in the same way:
+
+- **A report you make regularly**: what to query, how to calculate, what the table should show. *Monthly yield report*, *weekly downtime summary*.
+- **A procedure with steps**: *save purchase request lines from Ariba*, *check a BOM against stock*.
+- **How you like answers**: *answer first, tables for numbers, dates as 30 Dec 2026*. Mark this kind **Always on**.
+- **Rules for your data**: *always filter by date, use line names like SMT-1, at most 500 rows*.
+
+Keep one skill to one kind of task. Five short skills you switch on when needed work better than one long one that tries to cover everything.
+
+### Make a skill
 
 1. Click **Skills** in the sidebar menu (or **Skills ▾** at the top, then **Manage skills…**).
-2. Click **+ New skill** and fill in:
-   - **Name**, for example *Monthly yield report*.
-   - **When to use it**: one line, for example *When I ask for the monthly yield report*.
-   - **Instructions**: write them as you would brief a new colleague: the steps, the rules, what the answer should look like.
-3. Tick **Use it in this chat** to try it straight away, or **Always on** to use it in every chat.
-4. Click **Save**.
+2. Open **How to use skills** and pick an example from **Start from an example**, or click **+ New skill** to start empty.
+3. Choose **Where** to keep it:
+   - **My skills (this browser)**: only you see it. Use this for your own way of working.
+   - **Shared (everyone)**: everyone using this Datasquint server can use it. Use this for team procedures. (Greyed out? Your administrator lets shared skills be changed only on the Datasquint PC, or has turned them off.)
+4. Fill in:
+   - **Name**: short, e.g. *Monthly yield report*. It also becomes the slash name `/monthly-yield-report`.
+   - **When to use it**: one line, e.g. *When I ask for the monthly yield report*. It helps the AI know when the skill applies.
+   - **Instructions**: write them as you would brief a new colleague. Number the steps, say what the answer should look like (a table with which columns, how many bullet points), and give the rules (units, rounding, what to leave out).
+5. Tick **Use it in this chat** to try it now, or **Always on** to use it in every chat.
+6. Click **Save**.
 
-Got an answer in exactly the shape you want? Click **Save as skill** under it. The new skill starts with that answer as its instructions; tidy them, give it a name, and save.
+**From an answer you liked:** click **Save as skill** under it. The new skill starts with that answer as its instructions. Turn it into instructions (*"Reply with a table like this: …"*), give it a name, and save.
 
-**Use a skill**
+### Use a skill
 
-- Click **Skills ▾** at the top and tick the skills for this chat. Untick to stop using one.
-- Or start your message with a slash and the skill's name, with dashes for spaces: `/monthly-yield-report what about May?` turns the skill on for this chat and asks the rest.
-- Under each answer, *Skill: …* shows which skills were used.
+- **Tick it**: click **Skills ▾** at the top and tick the skills for this chat. Untick to stop using one. The chip shows the skill's name, or *2 skills*.
+- **Type it**: start your message with a slash and the skill's name, with dashes for spaces: `/monthly-yield-report what about May?`. That turns the skill on for this chat and asks the rest. You can type more than one: `/monthly-yield-report /short-answers May`.
+- **Always on** skills are used in every chat; they show as ticked and greyed out in the menu.
+- **Check**: under each answer, *Skill: …* shows which skills were used.
 
-**Good to know**
+### Improve a skill
 
-- Skills are kept on the Datasquint server, so **everyone using it shares them**. Changing or deleting a skill changes it for everyone; export it first if you're not sure.
-- **Export .md** saves a skill as a file you can keep or send to a colleague; **Import .md…** adds skill files, including a Claude `SKILL.md`.
-- Keep skills short and specific. Every question in a chat sends the skills that are on, which uses part of the room the AI has for your files and conversation.
+The first version is rarely perfect. When an answer isn't quite right:
+
+1. Open **Skills**, click the skill, and change the instructions: add the rule it missed, or show the exact format you want.
+2. **Save**, close, and press **Regenerate** under the answer to try again.
+
+Tips: be specific (*"one decimal place"* rather than *"neat numbers"*); say what to leave out (*"don't explain the SQL"*); give a small example of the output if the format matters.
+
+### Move, back up and share
+
+- **Move between My skills and Shared**: open the skill, change **Where**, and click **Move**. A shared skill you aren't allowed to change can still be copied: choose **My skills** and click **Save copy**, then change your copy.
+- **Back up My skills**: they live in this browser, so clearing the browser's data deletes them. **Export all chats** includes them, and **Import chats** brings them back, also on another PC or browser.
+- **Send a skill to a colleague**: **Export .md** saves it as a file; they click **Import .md…** to add it to their My skills. Claude's `SKILL.md` files import the same way.
+- **Shared skills** are for everyone: changing or deleting one changes it for everybody. Export it first if you're not sure.
+
+Every question in a chat sends the skills that are on, which uses part of the room the AI has for your files and conversation. Turn off skills you don't need in that chat.
 
 ## Removing files and freeing space
 

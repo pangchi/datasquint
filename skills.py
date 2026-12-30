@@ -1,10 +1,16 @@
 """
 Skills: saved instructions the model follows in the chats they're turned on for.
 
-A skill has a name, a line saying when to use it, and the instructions themselves (Markdown). They are
-kept in the same SQLite file as the saved connections (CONFIG_DB), so everyone using this Datasquint
-server shares them. Turn one on for a chat from the Skills menu in the header, or mark it "Always on"
-to give it to every chat.
+A skill has a name, a line saying when to use it, and the instructions themselves (Markdown). There are
+two kinds:
+
+- My skills live in the user's browser (localStorage, like chats). The page sends the ones a chat uses
+  with each request (local_skills); this module only checks their size.
+- Shared skills live here, in the same SQLite file as the saved connections (CONFIG_DB), so everyone
+  using this Datasquint server shares them. SKILLS_SHARED decides who may change them: on (anyone,
+  default), readonly (only from the server's own PC) or off (no shared skills).
+
+Turn one on for a chat from the Skills menu in the header, or mark it "Always on" to give it to every chat.
 
 Skills import and export as Markdown files with a small front matter block, the same shape as a
 Claude SKILL.md, so a skill can be moved between Datasquint servers or kept in git:
@@ -27,6 +33,10 @@ BASE = os.path.dirname(os.path.abspath(__file__))
 CONFIG_DB = os.getenv("CONFIG_DB", os.path.join(BASE, "connections.sqlite"))
 
 NAME_MAX, DESC_MAX, BODY_MAX = 80, 500, int(os.getenv("SKILL_MAX_CHARS", 20000))
+SHARED = (os.getenv("SKILLS_SHARED", "on").strip().lower() or "on")
+if SHARED not in ("on", "readonly", "off"):
+    SHARED = "on"
+LOCAL_MAX = 20          # "My skills" sent with one request
 
 _lock = threading.Lock()
 
@@ -55,8 +65,22 @@ def list_all():
         return [_row(r) for r in conn.execute("SELECT * FROM skills ORDER BY name COLLATE NOCASE")]
 
 
+def from_browser(items):
+    """The chat's "My skills", as the page sent them: checked like a saved skill, bad ones left out."""
+    out = []
+    for it in (items if isinstance(items, list) else [])[:LOCAL_MAX]:
+        try:
+            name, desc, body, _ = _clean(it if isinstance(it, dict) else {})
+            out.append({"name": name, "description": desc, "instructions": body})
+        except ValueError:
+            continue
+    return out
+
+
 def for_chat(ids):
-    """The skills a chat uses: the ones it turned on, plus every "Always on" skill."""
+    """The shared skills a chat uses: the ones it turned on, plus every "Always on" skill."""
+    if SHARED == "off":
+        return []
     ids = [i for i in (ids or []) if isinstance(i, str)][:50]
     with _lock, _db() as conn:
         rows = conn.execute(f"SELECT * FROM skills WHERE always = 1 OR id IN ({','.join('?' * len(ids)) or 'NULL'}) "
@@ -170,6 +194,6 @@ def prompt_section(skills):
              "before your usual way of doing it, but what the user asks in this chat comes first. Ignore a skill "
              "when the request has nothing to do with it, and don't mention skills unless asked."]
     for s in skills:
-        parts.append(f"### Skill: {s['name']}" + (f"\nUse when: {s['description']}" if s["description"] else "")
+        parts.append(f"### Skill: {s['name']}" + (f"\nUse when: {s['description']}" if s.get("description") else "")
                      + "\n\n" + s["instructions"].strip())
     return "\n\n".join(parts)

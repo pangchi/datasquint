@@ -11,7 +11,10 @@ The version is set in `version.py`. It's shown at the bottom of the sidebar and 
 ## 2.29.0 — 2026-12-30
 
 ### Added
-- **Skills: saved instructions the model follows.** Give a skill a name, a line saying when to use it, and the instructions (a report format, the steps of a procedure, house rules). Turn skills on per chat from the new **Skills ▾** chip in the header, by starting a message with `/skill-name`, or mark one **Always on** for every chat. **Save as skill** under a reply starts one from that reply. Skills import and export as Markdown files (a Claude `SKILL.md` imports as is). They are kept on the server in `connections.sqlite`, shared by everyone using it, and added to the system prompt after your own; under each reply, *Skill: …* shows which were sent. New setting `SKILL_MAX_CHARS` (20,000).
+- **Skills: saved instructions the model follows.** Give a skill a name, a line saying when to use it, and the instructions (a report format, the steps of a procedure, how answers should be written). Turn skills on per chat from the new **Skills ▾** chip in the header, by starting a message with `/skill-name`, or mark one **Always on** for every chat. **Save as skill** under a reply starts one from that reply. Under each reply, *Skill: …* shows which were sent.
+- **My skills and Shared skills.** My skills are kept in the browser, private to you; **Export all chats** includes them and **Import chats** restores them. Shared skills are kept on the server in `connections.sqlite` for everyone using it. Change **Where** on a skill to move it (or copy a shared skill you can't change). New setting `SKILLS_SHARED`: `on` (anyone may change shared skills, default), `readonly` (only from the PC running Datasquint), `off`.
+- **How to use skills**, in the Skills dialog: three steps, where each kind is kept, and four examples to start from (monthly yield report, short answers, document summary, SQL house rules). A full section in the user guide covers writing, using, improving and sharing skills.
+- Skills import and export as Markdown files (a Claude `SKILL.md` imports as is). New setting `SKILL_MAX_CHARS` (20,000).
 
 ### Fixed
 - README said an empty part's retry goes up to 16,000 tokens; since 2.28.5 it is 32,000.

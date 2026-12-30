@@ -302,7 +302,13 @@ textarea{flex:1;border:0;outline:0;resize:none;background:none;max-height:40vh;p
 #skList{display:flex;flex-direction:column;gap:2px}
 #skList .conn small{white-space:nowrap}
 #skBody{min-height:260px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:13px;line-height:1.45}
-#skExport{text-decoration:none;color:var(--ink)}
+#skList .grp{font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);padding:10px 8px 4px}
+#skList .grp:first-child{padding-top:0}
+#skHow{border:1px solid var(--line);border-radius:8px;padding:8px 12px;margin-bottom:6px;font-size:13px;line-height:1.45}
+#skHow summary{cursor:pointer;color:var(--accent);font-weight:500}
+#skHow ol{padding-left:18px;margin:8px 0}#skHow li{margin:4px 0}#skHow p{margin:6px 0}
+#skWhere button:disabled{opacity:.45;cursor:not-allowed}
+#skMenu .grp{font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);padding:8px 8px 2px}
 #skCount{float:right;font-size:12px;color:var(--muted)}
 #skCount.over{color:var(--danger)}
 .skillsnote{font-size:12px;color:var(--muted);padding:3px 7px}
@@ -721,11 +727,27 @@ ol.steps time{color:var(--muted);font-variant-numeric:tabular-nums;margin-right:
     <div class="dbside">
       <div id="skList"></div>
       <button class="btn" id="skNew" type="button">+ New skill</button>
-      <button class="btn" id="skImport" type="button" title="Add skills from Markdown files (a Claude SKILL.md works too)">Import .md…</button>
+      <button class="btn" id="skImport" type="button" title="Add skills from Markdown files into My skills (a Claude SKILL.md works too)">Import .md…</button>
       <input type="file" id="skFile" accept=".md,.markdown,.txt,text/markdown,text/plain" multiple hidden>
     </div>
     <div class="dbform">
-      <div class="fieldnote">A skill is a set of instructions the model follows for one kind of task, for example how to write a monthly yield report, or the steps to save purchase request lines. Turn it on for a chat from <b>Skills</b> at the top, or mark it <b>Always on</b>. Skills are kept on this Datasquint server, so everyone using it shares them.</div>
+      <details id="skHow">
+        <summary>How to use skills</summary>
+        <ol>
+          <li><b>Make one</b> for a task you ask for often: what the answer should contain, the steps, the rules. Write it as you would brief a new colleague. Or click <b>Save as skill</b> under an answer you liked.</li>
+          <li><b>Turn it on</b> in a chat: tick it under <b>Skills ▾</b> at the top, or start a message with its slash name, e.g. <code>/monthly-yield-report May please</code>. <b>Always on</b> puts it in every chat.</li>
+          <li><b>Check</b> the answer: under each reply, <i>Skill: …</i> shows which skills were used. Not quite right? Edit the instructions and press <b>Regenerate</b>.</li>
+        </ol>
+        <p><b>My skills</b> are kept in this browser, private to you. Back them up with <b>Export all chats</b>, which includes them. <b>Shared</b> skills are kept on the Datasquint server for everyone using it.</p>
+        <p>Keep each skill to one kind of task, and short: every question in a chat sends the skills that are on. <a href="/guide#skills-saved-instructions" target="_blank" rel="noopener">More in the guide</a>.</p>
+        <label for="skExample">Start from an example</label>
+        <select id="skExample" class="full"><option value="">Choose an example…</option></select>
+      </details>
+      <label>Where</label>
+      <div class="seg" id="skWhere" role="radiogroup" aria-label="Where to keep this skill">
+        <button type="button" data-where="mine" title="Kept in this browser; only you see it">My skills (this browser)</button><button type="button" data-where="shared" title="Kept on the Datasquint server; everyone using it sees it">Shared (everyone)</button>
+      </div>
+      <div class="fieldnote" id="skWhereNote"></div>
       <label for="skName">Name</label><input type="text" id="skName" maxlength="80" placeholder="e.g. Monthly yield report">
       <label for="skDesc">When to use it <span class="fieldnote">(one line; helps the model, and you, pick it)</span></label>
       <input type="text" id="skDesc" maxlength="500" placeholder="e.g. When I ask for the monthly yield report from the AOI tables">
@@ -738,7 +760,7 @@ ol.steps time{color:var(--muted);font-variant-numeric:tabular-nums;margin-right:
   </div>
   <div class="row">
     <button class="btn left danger" id="skDelete" type="button">Delete</button>
-    <a class="btn left" id="skExport" href="#" download title="Save this skill as a Markdown file">Export .md</a>
+    <button class="btn left" id="skExport" type="button" title="Save this skill as a Markdown file">Export .md</button>
     <button class="btn" id="skClose" type="button">Close</button>
     <button class="btn primary" id="skSave" type="button">Save</button>
   </div>
@@ -1474,7 +1496,7 @@ async function send(text, atts, c = cur()){
         temperature: state.settings.temperature,
         note_tokens: state.settings.noteTokens || undefined,
         dbs: chatDbs(c),
-        skills: chatSkills(c),
+        ...skillPayload(c),
         browser: !!(c.browser && brCfg.available), visual: !!(c.browser && brCfg.available && brVisual()), manual: brTrack(),
         system: state.settings.system,
         messages: c.messages.slice(0, -1).filter(m => !m.error).map(({role, kind, content, attachments, removed}) => ({role, kind, attachments,
@@ -1986,21 +2008,48 @@ function tableNote(x){
 }
 function connName(id){ return conns.find(x => x.id === id)?.name || id; }
 
-/* ---- Skills: saved instructions, kept on the server (skills.py), turned on per chat (c.skills) ---- */
-let skillsList = [], skillMax = 20000, skEditing = null;
+/* ---- Skills: saved instructions the model follows. Two kinds:
+   My skills: in this browser (state.mySkills, ids "l-…"), sent with each request as local_skills.
+   Shared: on the server (skills.py), sent as ids; SKILLS_SHARED decides who may change them.
+   A chat's c.skills lists the ids it turned on; "Always on" skills go to every chat. ---- */
+let sharedSkills = [], skillMax = 20000, sharedMode = "on", sharedEditable = true, skEditing = null, skWhere = "mine";
+const SKILL_EXAMPLES = [
+  { name: "Monthly yield report", description: "When I ask for the monthly yield report",
+    instructions: "1. Query the AOI and test results for the month I name (this month if I don't say).\n2. Yield per line and per product = passed / tested, as a percentage with one decimal.\n3. Reply with:\n   - a table: line, product, tested, passed, yield %, change vs last month\n   - the three lines with the lowest yield in **bold**, with the top defect for each\n4. Finish with three short bullet points: what got better, what got worse, what to check first.\nDon't explain the SQL unless I ask." },
+  { name: "Short answers", description: "Always: how I like answers written",
+    instructions: "- Answer first, in one or two sentences, then the detail.\n- Use tables for numbers that compare.\n- Dates as 30 Dec 2026; times in 24-hour Singapore time.\n- No apologies or filler. If something is missing, say what and ask once." },
+  { name: "Document summary", description: "When I attach a document (PDF, Word, spec) and ask for a summary",
+    instructions: "Summarise in this order:\n1. **What it is**: one line (type of document, who it's from, date).\n2. **Key points**: up to 7 bullets, each with the page or section.\n3. **Numbers and limits**: a table of any specs, tolerances, quantities, prices or dates.\n4. **Actions for us**: what we need to do, by when.\n5. **Questions**: anything unclear or contradictory.\nQuote exact wording for requirements (\"shall\", \"must\")." },
+  { name: "SQL house rules", description: "When querying our databases",
+    instructions: "- Only read: SELECT queries.\n- Always filter by date; default to the last 30 days if I don't give a range.\n- Limit to 500 rows unless I ask for everything.\n- Use the line names as stored (e.g. SMT-1), not descriptions.\n- After the result, state the date range and filters used in one line." },
+];
 async function loadSkills(){
   const r = await api("/api/skills");
-  if (r.error) { skillsList = []; return; }
-  skillsList = r.skills; skillMax = r.max_chars || skillMax;
+  if (r.error) { sharedSkills = []; return; }
+  sharedSkills = r.skills.map(x => ({ ...x, where: "shared" }));
+  skillMax = r.max_chars || skillMax; sharedMode = r.shared || "on"; sharedEditable = !!r.can_edit;
 }
-function chatSkills(c = cur()){ return (c?.skills || []).filter(id => skillsList.some(s => s.id === id)); }
+function mySkills(){ return (state.mySkills ||= []).map(x => ({ ...x, where: "mine" })); }
+function allSkills(){ return [...mySkills(), ...sharedSkills]; }
+const findSkill = id => allSkills().find(s => s.id === id);
+function chatSkills(c = cur()){ return (c?.skills || []).filter(id => findSkill(id)); }
+const isMine = id => String(id).startsWith("l-");
+/* what the server gets: shared ids, and the text of My skills this chat uses (turned on, or always on) */
+function skillPayload(c){
+  const on = chatSkills(c);
+  return { skills: on.filter(id => !isMine(id)),
+           local_skills: mySkills().filter(s => s.always || on.includes(s.id)).map(({ name, description, instructions }) => ({ name, description, instructions })) };
+}
 const skillSlug = n => String(n).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+function skillsInUse(c = cur()){
+  const ids = chatSkills(c);
+  return allSkills().filter(s => s.always || ids.includes(s.id));
+}
 function updateSkToggle(){
-  const t = $("#skToggle"), ids = chatSkills(), always = skillsList.filter(s => s.always);
-  const on = [...new Set([...always.map(s => s.id), ...ids])].map(id => skillsList.find(s => s.id === id));
+  const t = $("#skToggle"), on = skillsInUse();
   t.classList.toggle("on", on.length > 0);
   $("#skLabel").textContent = !on.length ? "Skills" : on.length === 1 ? on[0].name : `${on.length} skills`;
-  t.title = !on.length ? (skillsList.length ? "Choose saved instructions for the model to follow in this chat" : "Save instructions the model follows for a kind of task")
+  t.title = !on.length ? (allSkills().length ? "Choose saved instructions for the model to follow in this chat" : "Save instructions the model follows for a kind of task")
     : "Used in this chat: " + on.map(s => s.name + (s.always ? " (always on)" : "")).join(", ");
 }
 function setChatSkill(id, onoff){
@@ -2009,29 +2058,34 @@ function setChatSkill(id, onoff){
   save(); updateSkToggle();
 }
 function renderSkMenu(){
-  const m = $("#skMenu"), ids = chatSkills();
+  const m = $("#skMenu"), ids = chatSkills(), mine = mySkills();
   m.innerHTML = "";
-  if (!skillsList.length) m.innerHTML = `<div class="empty">No skills yet. A skill is a set of instructions the model follows for one kind of task: a report format, the steps of a procedure, house rules.</div>`;
-  skillsList.forEach(s => {
-    const l = document.createElement("label");
-    l.innerHTML = `<input type="checkbox"><span class="sk"><span></span><small></small></span>`;
-    l.querySelector(".sk span").textContent = s.name;
-    l.querySelector(".sk small").textContent = s.description;
-    const cb = l.querySelector("input");
-    if (s.always) {
-      cb.checked = cb.disabled = true;
-      const a = document.createElement("span"); a.className = "always"; a.textContent = "always on"; l.appendChild(a);
-      l.title = "Always on: used in every chat. Change it in Manage skills.";
-    } else {
-      cb.checked = ids.includes(s.id);
-      cb.onchange = () => setChatSkill(s.id, cb.checked);
-      l.title = "Tip: type /" + skillSlug(s.name) + " at the start of a message to turn it on";
-    }
-    m.appendChild(l);
-  });
+  if (!allSkills().length) m.innerHTML = `<div class="empty">No skills yet. A skill is a set of instructions the model follows for one kind of task: a report format, the steps of a procedure, how you like answers written. Make one, then tick it here.</div>`;
+  const group = (title, list) => {
+    if (!list.length) return;
+    if (mine.length && sharedSkills.length) { const g = document.createElement("div"); g.className = "grp"; g.textContent = title; m.appendChild(g); }
+    list.forEach(s => {
+      const l = document.createElement("label");
+      l.innerHTML = `<input type="checkbox"><span class="sk"><span></span><small></small></span>`;
+      l.querySelector(".sk span").textContent = s.name;
+      l.querySelector(".sk small").textContent = s.description;
+      const cb = l.querySelector("input");
+      if (s.always) {
+        cb.checked = cb.disabled = true;
+        const a = document.createElement("span"); a.className = "always"; a.textContent = "always on"; l.appendChild(a);
+        l.title = "Always on: used in every chat. Change it in Manage skills.";
+      } else {
+        cb.checked = ids.includes(s.id);
+        cb.onchange = () => setChatSkill(s.id, cb.checked);
+        l.title = "Tip: type /" + skillSlug(s.name) + " at the start of a message to turn it on";
+      }
+      m.appendChild(l);
+    });
+  };
+  group("My skills", mine); group("Shared", sharedSkills);
   const sep = document.createElement("div"); sep.className = "sep"; m.appendChild(sep);
-  const b = document.createElement("button"); b.textContent = skillsList.length ? "Manage skills…" : "New skill…";
-  b.onclick = () => { m.hidden = true; openSkills(skillsList.length ? undefined : null); }; m.appendChild(b);
+  const b = document.createElement("button"); b.textContent = allSkills().length ? "Manage skills…" : "New skill…";
+  b.onclick = () => { m.hidden = true; openSkills(allSkills().length ? undefined : null); }; m.appendChild(b);
 }
 $("#skToggle").onclick = e => {
   e.stopPropagation();
@@ -2039,12 +2093,12 @@ $("#skToggle").onclick = e => {
   if (!m.hidden) { renderSkMenu(); loadSkills().then(() => { if (!m.hidden) { renderSkMenu(); updateSkToggle(); } }); }
 };
 document.addEventListener("click", e => { if (!e.target.closest(".skwrap")) $("#skMenu").hidden = true; });
-/* "/monthly-yield-report what about May?" turns that skill on for the chat and sends the rest */
+/* "/monthly-yield-report what about May?" turns that skill on for the chat and sends the rest. My skills win a tie. */
 function slashSkills(t){
-  let rest = t, hit = [];
+  let rest = t; const hit = [];
   for (;;) {
     const mm = rest.match(/^\/([\w-]+)(\s+|$)/); if (!mm) break;
-    const s = skillsList.find(x => skillSlug(x.name) === mm[1].toLowerCase()); if (!s) break;
+    const s = allSkills().find(x => skillSlug(x.name) === mm[1].toLowerCase()); if (!s) break;
     hit.push(s); rest = rest.slice(mm[0].length);
   }
   if (!hit.length) return null;
@@ -2053,31 +2107,60 @@ function slashSkills(t){
   return { rest: rest.trim() };
 }
 
-/* Manage skills dialog. openSkills() = first skill; openSkills(null, draft) = new one, e.g. from a reply */
+/* Manage skills dialog. openSkills() = last or first skill; openSkills(null, draft) = new one, e.g. from a reply */
 function openSkills(id, draft){
   const d = $("#skDlg");
   if (!d.open) d.showModal();
-  if (id === undefined) id = skEditing && skillsList.some(s => s.id === skEditing) ? skEditing : skillsList[0]?.id ?? null;
+  if (id === undefined) id = skEditing && findSkill(skEditing) ? skEditing : allSkills()[0]?.id ?? null;
+  $("#skHow").open = !allSkills().length;
   editSkill(id, draft);
 }
 function renderSkList(){
   const list = $("#skList"); list.innerHTML = "";
-  if (!skillsList.length) list.innerHTML = `<div class="fieldnote">No skills yet.</div>`;
-  skillsList.forEach(s => {
-    const it = document.createElement("div"); it.className = "conn" + (s.id === skEditing ? " active" : "");
-    it.tabIndex = 0; it.innerHTML = `<span></span>${s.always ? "<small>always on</small>" : ""}`;
-    it.querySelector("span").textContent = s.name; it.title = s.description || s.name;
-    it.onclick = it.onkeydown = e => { if (e.type === "keydown" && e.key !== "Enter") return; editSkill(s.id); };
-    list.appendChild(it);
-  });
+  if (!allSkills().length) { list.innerHTML = `<div class="fieldnote">No skills yet. Click <b>+ New skill</b>, or open <b>How to use skills</b> and start from an example.</div>`; return; }
+  const group = (title, items, note) => {
+    const g = document.createElement("div"); g.className = "grp"; g.textContent = title; g.title = note; list.appendChild(g);
+    if (!items.length) { const e = document.createElement("div"); e.className = "fieldnote"; e.style.padding = "0 8px"; e.textContent = "None yet"; list.appendChild(e); }
+    items.forEach(s => {
+      const it = document.createElement("div"); it.className = "conn" + (s.id === skEditing ? " active" : "");
+      it.tabIndex = 0; it.innerHTML = `<span></span>${s.always ? "<small>always on</small>" : ""}`;
+      it.querySelector("span").textContent = s.name; it.title = s.description || s.name;
+      it.onclick = it.onkeydown = e => { if (e.type === "keydown" && e.key !== "Enter") return; editSkill(s.id); };
+      list.appendChild(it);
+    });
+  };
+  group("My skills", mySkills(), "Kept in this browser; only you see them");
+  if (sharedMode !== "off") group("Shared", sharedSkills, "Kept on the Datasquint server; everyone using it sees them");
 }
 function skCount(){
   const n = $("#skBody").value.length, el = $("#skCount");
   el.textContent = `${n.toLocaleString()} / ${skillMax.toLocaleString()} characters`;
   el.classList.toggle("over", n > skillMax);
 }
+function setWhere(w){
+  skWhere = w;
+  document.querySelectorAll("#skWhere button").forEach(b => {
+    b.setAttribute("aria-checked", b.dataset.where === w);
+    if (b.dataset.where === "shared") {
+      b.disabled = sharedMode === "off" || !sharedEditable;
+      b.title = sharedMode === "off" ? "Shared skills are turned off on this server"
+        : !sharedEditable ? "Shared skills can only be changed on the PC running Datasquint" : "Kept on the Datasquint server; everyone using it sees it";
+    }
+  });
+  const s = skEditing && findSkill(skEditing), locked = s?.where === "shared" && !sharedEditable;
+  $("#skWhereNote").textContent = locked
+    ? "This shared skill can only be changed on the PC running Datasquint. To change your own copy, choose My skills and Save."
+    : w === "mine" ? "Private to you, in this browser. Clearing the browser's data deletes it: back up with Export all chats or Export .md."
+    : "Everyone using this Datasquint server sees it and can use it" + (sharedMode === "on" ? ", change it or delete it." : ".");
+  ["#skName", "#skDesc", "#skBody"].forEach(q => $(q).readOnly = locked && w === "shared");
+  $("#skAlways").disabled = locked && w === "shared";
+  $("#skSave").textContent = s && s.where !== w ? (s.where === "shared" && !sharedEditable ? "Save copy" : "Move") : "Save";
+  $("#skSave").disabled = locked && w === "shared";
+  $("#skDelete").hidden = !s || (s.where === "shared" && !sharedEditable);
+}
+document.querySelectorAll("#skWhere button").forEach(b => b.onclick = () => { if (!b.disabled) setWhere(b.dataset.where); });
 function editSkill(id, draft){
-  const s = id ? skillsList.find(x => x.id === id) : null;
+  const s = id ? findSkill(id) : null;
   skEditing = s ? s.id : null;
   const v = s || { name: "", description: "", instructions: "", always: false, ...(draft || {}) };
   $("#skName").value = v.name; $("#skDesc").value = v.description; $("#skBody").value = v.instructions;
@@ -2085,52 +2168,98 @@ function editSkill(id, draft){
   $("#skHere").checked = s ? chatSkills().includes(s.id) : !!cur();
   $("#skHere").disabled = !!v.always || !cur();
   $("#skHere").closest("label").title = !cur() ? "Open a chat first" : v.always ? "Always-on skills are in every chat" : "";
-  $("#skDelete").hidden = !s;
-  const ex = $("#skExport"); ex.hidden = !s;
-  if (s) { ex.href = `/api/skills/${s.id}/export`; ex.setAttribute("download", skillSlug(s.name) + ".md"); }
-  $("#skErr").hidden = true; skCount(); renderSkList();
+  $("#skExport").hidden = !s; $("#skExample").value = "";
+  $("#skErr").hidden = true; setWhere(s ? s.where : "mine"); skCount(); renderSkList();
   (s ? $("#skBody") : $("#skName")).focus();
 }
+SKILL_EXAMPLES.forEach((x, i) => $("#skExample").add(new Option(x.name + " — " + x.description, i)));
+$("#skExample").onchange = () => {
+  const x = SKILL_EXAMPLES[$("#skExample").value]; if (!x) return;
+  editSkill(null, { ...x, always: x.description.startsWith("Always") });
+  $("#skHow").open = true; $("#skExample").value = "";
+  notify(`Example "${x.name}" filled in: change it to fit your work, then Save.`);
+};
 $("#skBody").oninput = skCount;
 $("#skAlways").onchange = () => { $("#skHere").disabled = $("#skAlways").checked || !cur(); };
+$("#skHere").onchange = () => { if (skEditing) setChatSkill(skEditing, $("#skHere").checked); };   // applies straight away for saved skills
 $("#skNew").onclick = () => editSkill(null);
 $("#skClose").onclick = () => $("#skDlg").close();
 $("#skDlg").addEventListener("close", () => { updateSkToggle(); if (cur()) render(); });
+function skillMd(s){
+  const q = v => /[:#"'\[\]{}]|^\s|\s$/.test(v) ? JSON.stringify(v) : v;
+  return `---\nname: ${q(s.name)}\ndescription: ${q(s.description || "")}\nalways: ${s.always ? "true" : "false"}\n---\n\n${s.instructions.trim()}\n`;
+}
+function saveMine(v, id){   // → the saved skill, or throws with a message
+  const name = v.name.replace(/\s+/g, " ").trim(), description = v.description.replace(/\s+/g, " ").trim(), instructions = v.instructions.trim();
+  if (!name) throw new Error("Give the skill a name.");
+  if (!instructions) throw new Error("Write the instructions the model should follow.");
+  if (instructions.length > skillMax) throw new Error(`The instructions are ${instructions.length.toLocaleString()} characters; the limit is ${skillMax.toLocaleString()}. Every chat that uses the skill sends them, so keep them short.`);
+  const list = state.mySkills ||= [];
+  if (list.some(x => x.id !== id && x.name.toLowerCase() === name.toLowerCase())) throw new Error(`You already have a skill named '${name}'.`);
+  const s = { id: id || "l-" + uid(), name, description, instructions, always: !!v.always, updated: Date.now() / 1000 };
+  const i = list.findIndex(x => x.id === s.id);
+  if (i >= 0) list[i] = s; else list.push(s);
+  list.sort((a, b) => a.name.localeCompare(b.name));
+  if (!save()) { if (i >= 0) list[i] = v; else list.pop(); throw new Error("The browser's storage is full: export and delete some old chats."); }
+  return s;
+}
+function swapChatSkill(from, to){ state.chats.forEach(c => { if (c.skills?.includes(from)) c.skills = c.skills.map(i => i === from ? to : i); }); save(); }
 $("#skSave").onclick = async () => {
-  const body = { name: $("#skName").value, description: $("#skDesc").value, instructions: $("#skBody").value, always: $("#skAlways").checked };
-  const r = await api(skEditing ? `/api/skills/${skEditing}` : "/api/skills",
-    { method: skEditing ? "PUT" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-  if (r.error) { $("#skErr").textContent = r.error; $("#skErr").hidden = false; return; }
+  const v = { name: $("#skName").value, description: $("#skDesc").value, instructions: $("#skBody").value, always: $("#skAlways").checked };
+  const old = skEditing && findSkill(skEditing), moving = old && old.where !== skWhere;
+  const fail = msg => { $("#skErr").textContent = msg; $("#skErr").hidden = false; };
+  let r;
+  if (skWhere === "mine") {
+    try { r = saveMine(v, moving ? null : skEditing); } catch (e) { return fail(e.message); }
+  } else {
+    r = await api(!moving && skEditing ? `/api/skills/${skEditing}` : "/api/skills",
+      { method: !moving && skEditing ? "PUT" : "POST", body: JSON.stringify(v) });
+    if (r.error) return fail(r.error);
+  }
+  let how = "saved";
+  if (moving) {
+    if (old.where === "mine") { state.mySkills = state.mySkills.filter(x => x.id !== old.id); how = "moved to Shared"; }
+    else if (sharedEditable) { await api(`/api/skills/${old.id}`, { method: "DELETE" }); how = "moved to My skills"; }
+    else how = "copied to My skills";
+    if (how.startsWith("moved")) swapChatSkill(old.id, r.id);
+  }
   await loadSkills();
   if (!r.always && !$("#skHere").disabled) setChatSkill(r.id, $("#skHere").checked);
-  notify(`Skill "${r.name}" saved` + (r.always ? " (always on)" : $("#skHere").checked && cur() ? ", on for this chat" : ""));
+  notify(`Skill "${r.name}" ${how}` + (r.always ? " (always on)" : $("#skHere").checked && cur() ? ", on for this chat" : ""));
   editSkill(r.id);
 };
 $("#skDelete").onclick = async () => {
-  const s = skillsList.find(x => x.id === skEditing); if (!s) return;
-  const a = await ask({ title: `Delete the skill "${s.name}"?`, body: "It is removed for everyone using this Datasquint server. Export it first if you may want it back." });
+  const s = findSkill(skEditing); if (!s) return;
+  const a = await ask({ title: `Delete the skill "${s.name}"?`,
+    body: s.where === "shared" ? "It is removed for everyone using this Datasquint server. Export it first if you may want it back."
+                               : "It is removed from this browser. Export it first if you may want it back." });
   $("#skDlg").open || $("#skDlg").showModal();
   if (!a.ok) return;
-  const r = await api(`/api/skills/${s.id}`, { method: "DELETE" });
-  if (r.error) { notify(r.error, true); return; }
+  if (s.where === "shared") {
+    const r = await api(`/api/skills/${s.id}`, { method: "DELETE" });
+    if (r.error) { notify(r.error, true); return; }
+  } else state.mySkills = state.mySkills.filter(x => x.id !== s.id);
   state.chats.forEach(c => { if (c.skills) c.skills = c.skills.filter(i => i !== s.id); }); save();
   await loadSkills(); skEditing = null; openSkills(); notify(`Skill "${s.name}" deleted`);
 };
-$("#openSkills").onclick = async () => { await loadSkills(); openSkills(skillsList.length ? undefined : null); };
+$("#skExport").onclick = () => { const s = findSkill(skEditing); if (s) download(skillSlug(s.name) + ".md", skillMd(s), "text/markdown"); };
+$("#openSkills").onclick = async () => { await loadSkills(); openSkills(allSkills().length ? undefined : null); };
 $("#skImport").onclick = () => $("#skFile").click();
 $("#skFile").onchange = async e => {
   const files = [...e.target.files]; e.target.value = "";
   let last = null; const bad = [];
   for (const f of files) {
     if (f.size > 1e6) { bad.push(`${f.name}: too big`); continue; }
-    const r = await api("/api/skills", { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ markdown: await f.text(), filename: f.name }) });
-    if (r.error) bad.push(`${f.name}: ${r.error}`); else last = r;
+    const r = await api("/api/skills/parse", { method: "POST", body: JSON.stringify({ markdown: await f.text(), filename: f.name }) });
+    if (r.error) { bad.push(`${f.name}: ${r.error}`); continue; }
+    const same = (state.mySkills || []).find(x => x.name.toLowerCase() === r.name.toLowerCase());
+    if (same && same.instructions === r.instructions) { last = same; continue; }
+    if (same) r.name = (r.name + " (imported)").slice(0, 80);
+    try { last = saveMine(r); } catch (err) { bad.push(`${f.name}: ${err.message}`); }
   }
-  await loadSkills();
   if (last) editSkill(last.id); else renderSkList();
   if (bad.length) { $("#skErr").textContent = "Not imported: " + bad.join(" · "); $("#skErr").hidden = false; }
-  else if (last) notify(files.length > 1 ? `${files.length} skills imported` : `Skill "${last.name}" imported`);
+  else if (last) notify(files.length > 1 ? `${files.length} skills imported into My skills` : `Skill "${last.name}" imported into My skills`);
 };
 
 async function loadConnections(){
@@ -2822,8 +2951,8 @@ const escAttr = t => esc(String(t)).replace(/"/g, "&quot;");
 function exportable(c){   // a chat plus the names of its databases, so imports can reconnect them by name
   return { ...c, db_names: chatDbs(c).map(connName) };
 }
-function exportJSON(chats, filename){
-  const data = { format: EXPORT_FORMAT, version: 1, app_version: APP_VERSION, exported_at: new Date().toISOString(), chats: chats.map(exportable) };
+function exportJSON(chats, filename, extra = {}){
+  const data = { format: EXPORT_FORMAT, version: 1, app_version: APP_VERSION, exported_at: new Date().toISOString(), chats: chats.map(exportable), ...extra };
   download(filename, JSON.stringify(data, null, 2), "application/json");
 }
 
@@ -2870,7 +2999,23 @@ function cleanChat(c){
     ...(Array.isArray(c.dbs) ? c.dbs.filter(id => conns.some(x => x.id === id)) : []),
     ...conns.filter(x => names.includes(x.name.toLowerCase())).map(x => x.id)])];
   return { id: typeof c.id === "string" && c.id ? c.id.slice(0, 40) : uid(),
-           title: String(c.title || messages[0].content.slice(0, 48) || "Imported chat").slice(0, 200), messages, dbs, browser: !!c.browser };
+           title: String(c.title || messages[0].content.slice(0, 48) || "Imported chat").slice(0, 200), messages, dbs, browser: !!c.browser,
+           skills: Array.isArray(c.skills) ? c.skills.filter(x => typeof x === "string").slice(0, 50) : [] };
+}
+/* My skills from an Export all chats file: same id and text = already here; a clash of names gets "(imported)" */
+function importMySkills(list){
+  if (!Array.isArray(list)) return 0;
+  let n = 0; state.mySkills ||= [];
+  for (const x of list) {
+    if (!x || typeof x !== "object" || typeof x.name !== "string" || typeof x.instructions !== "string") continue;
+    const sameId = state.mySkills.find(y => y.id === x.id);
+    if (sameId && sameId.instructions === x.instructions && sameId.name === x.name) continue;
+    const v = { name: x.name, description: String(x.description || ""), instructions: x.instructions, always: !!x.always };
+    if (state.mySkills.some(y => y.name.toLowerCase() === v.name.trim().toLowerCase())) v.name = (v.name.trim() + " (imported)").slice(0, 80);
+    const keepId = typeof x.id === "string" && x.id.startsWith("l-") && !sameId ? x.id : null;
+    try { const s = saveMine(v); if (keepId) { s.id = keepId; save(); } n++; } catch { /* too long or storage full: skip it */ }
+  }
+  return n;
 }
 async function importChats(file){
   if (jobs.size) { notify("Wait for the replies in progress to finish first.", true); return; }
@@ -2879,6 +3024,7 @@ async function importChats(file){
   catch { notify(`${file.name} isn't a valid JSON file.`, true); return; }
   const list = Array.isArray(data) ? data : Array.isArray(data?.chats) ? data.chats : data?.messages ? [data] : null;
   if (!list) { notify(`${file.name} doesn't contain Datasquint chats.`, true); return; }
+  const sk = importMySkills(data?.skills);
   const before = state.chats.slice(), beforeCurrent = state.current;
   let added = 0, same = 0, bad = 0;
   const incoming = [];
@@ -2894,6 +3040,7 @@ async function importChats(file){
     incoming.push(c); added++;
   }
   if (!added) {
+    if (sk) { updateSkToggle(); notify(`Imported ${sk} of My skills` + (same ? `; the ${same} chat${same > 1 ? "s are" : " is"} already here.` : ".")); return; }
     notify(same ? `Nothing new: ${same} chat${same > 1 ? "s are" : " is"} already here.` : "No chats found in that file.", !same);
     return;
   }
@@ -2901,7 +3048,7 @@ async function importChats(file){
   state.current = incoming[0].id;
   if (!save()) { state.chats = before; state.current = beforeCurrent; render(); return; }
   render();
-  notify(`Imported ${added} chat${added > 1 ? "s" : ""}` + (same ? `, skipped ${same} already here` : "") +
+  notify(`Imported ${added} chat${added > 1 ? "s" : ""}` + (sk ? ` and ${sk} of My skills` : "") + (same ? `, skipped ${same} already here` : "") +
          (bad ? `, ignored ${bad} unreadable` : "") + ".");
   const used = [...new Set(incoming.flatMap(c => c.dbs))]; if (used.length) checkStatus(used);
 }
@@ -3019,10 +3166,10 @@ $("#expJson").onclick = () => {
   notify("Chat exported. Use Import chats to load it again.");
 };
 $("#exportAll").onclick = () => {
-  const chats = state.chats.filter(c => c.messages.length);
-  if (!chats.length) { notify("There are no chats to export yet.", true); return; }
-  exportJSON(chats, `datasquint-chats-${today()}.json`);
-  notify(`Exported ${chats.length} chat${chats.length > 1 ? "s" : ""}.`);
+  const chats = state.chats.filter(c => c.messages.length), mine = state.mySkills || [];
+  if (!chats.length && !mine.length) { notify("There are no chats to export yet.", true); return; }
+  exportJSON(chats, `datasquint-chats-${today()}.json`, mine.length ? { skills: mine } : {});
+  notify(`Exported ${chats.length} chat${chats.length !== 1 ? "s" : ""}` + (mine.length ? ` and ${mine.length} of My skills` : "") + ".");
 };
 $("#importBtn").onclick = () => $("#importFile").click();
 $("#importFile").onchange = e => { const f = e.target.files[0]; e.target.value = ""; if (f) importChats(f); };
