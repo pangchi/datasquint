@@ -1,6 +1,6 @@
 # Datasquint
 
-**Version 2.30.0** · [Changelog](CHANGELOG.md)
+**Version 2.30.1** · [Changelog](CHANGELOG.md)
 
 Ask questions about your PostgreSQL databases and your CSV and Excel files in plain language. Datasquint is a ChatGPT-style web app (Flask) that works with any OpenAI-compatible model: the model writes read-only SQL, the app runs it, and the model answers from the results. It can also read files you attach, from single documents to zipped projects.
 
@@ -750,6 +750,7 @@ All responses are JSON unless noted.
 
 - `GET /api/version` — `{name, version}`; `/api/config` also includes `version`
 - `GET /guide` — the user guide as a web page; `GET /guide.md` — its Markdown source
+- `GET /readme` — the installed README as a web page; `GET /readme.md` — its source. `?latest=1` on either: the README of the newest version on GitHub (502 with a message if it can't be fetched; kept until a newer version appears)
 
 **Databases**
 
@@ -793,7 +794,7 @@ Datasquint uses `MAJOR.MINOR.PATCH` version numbers: PATCH for fixes, MINOR for 
 
 **Which version am I running?** It's at the bottom of the sidebar and on the Help page, printed when the server starts (` * Datasquint <version>`), and returned by `/api/version`. Chat exports record the version that made them (`app_version` in JSON, the header line in HTML).
 
-**Updating from GitHub (built in, on by default)**: Datasquint checks [github.com/pangchi/datasquint](https://github.com/pangchi/datasquint) (branch `main`) at startup and then at most every 6 hours while the page is opened. When a newer version is there, the sidebar shows **Update available: x.y.z** under the version number, and **Settings → Updates** shows what's new (from the CHANGELOG) with an **Update to x.y.z** button. **Check now** checks straight away. Installing:
+**Updating from GitHub (built in, on by default)**: Datasquint checks [github.com/pangchi/datasquint](https://github.com/pangchi/datasquint) (branch `main`) at startup and then at most every 6 hours while the page is opened. When a newer version is there, the sidebar shows **Update available: x.y.z** under the version number, and **Settings → Updates** shows what's new (from the CHANGELOG) with an **Update to x.y.z** button. **Check now** checks straight away. **README (x.y.z)** opens this README for the version you're running (`/readme`), and **README of x.y.z** opens the new version's README from GitHub (`/readme?latest=1`) so you can read about setup changes before updating; links to the user guide open it in the app, links to other files open them on GitHub. Installing:
 
 1. Asks you to confirm, then downloads the new version. In a git checkout (a `.git` folder next to `app.py`) it runs `git pull --ff-only` instead; that stops with a message if you've changed files yourself.
 2. Copies the code over the current folder. It never touches `.env`, `secret.key`, `connections.sqlite`, `ssh_known_hosts`, `usage.json`, `uploads/`, `logs/` or `backups/`, even if the download contains files with those names. Files it replaces are first copied to `backups/<old version>-<date-time>/`; to roll back, copy them back and restart. Files that were removed upstream are left in place.

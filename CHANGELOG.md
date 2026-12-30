@@ -8,6 +8,11 @@ All notable changes to Datasquint (called pgPeek up to 1.4.0). Versions follow `
 
 The version is set in `version.py`. It's shown at the bottom of the sidebar and on the Help page, returned by `/api/version`, and recorded in chat exports.
 
+## 2.30.1 — 2026-12-30
+
+### Added
+- **Read the README from Settings → Updates.** **README** opens the README of the version you're running as a web page, and when an update is available, **README of x.y.z** opens the new version's README from GitHub, so you can read about new settings before updating. Links to the user guide open it in the app; links to other files open them on GitHub.
+
 ## 2.30.0 — 2026-12-30
 
 ### Added

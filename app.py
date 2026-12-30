@@ -729,7 +729,7 @@ def delete_files():
 # ---------------------------------------------------------------- user guide (Help link)
 GUIDE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "USER_GUIDE.md")
 GUIDE_PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><title>Datasquint user guide</title>
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>__TITLE__</title>
 <script>
 // same colour theme as the app (saved by Settings in this browser)
 try { const t = JSON.parse(localStorage.getItem("datasquint.theme") || localStorage.getItem("pgpeek.theme") || "{}"), r = document.documentElement, ok = c => /^#[0-9a-f]{6}$/i.test(c || "");
@@ -754,22 +754,64 @@ blockquote{margin:12px 0;padding:8px 14px;border-left:3px solid var(--accent);ba
 <script src="https://cdnjs.cloudflare.com/ajax/libs/marked/12.0.2/marked.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/dompurify/3.1.6/purify.min.js"></script>
 </head><body><main id="doc">Loading…</main>
-<footer style="max-width:820px;margin:0 auto;padding:0 20px 40px;color:var(--muted);font-size:13px">Datasquint __VERSION__</footer>
+<footer style="max-width:820px;margin:0 auto;padding:0 20px 40px;color:var(--muted);font-size:13px">__FOOTER__</footer>
 <script>
-fetch("guide.md").then(r => r.text()).then(text => {
+fetch("__SRC__").then(r => r.ok ? r.text() : r.text().then(t => Promise.reject(t))).then(text => {
   const doc = document.getElementById("doc");
   if (!window.marked || !window.DOMPurify) { doc.innerHTML = '<pre id="raw"></pre>'; doc.firstChild.textContent = text; return; }
   doc.innerHTML = DOMPurify.sanitize(marked.parse(text));
   // GitHub-style heading ids so the contents links work
   doc.querySelectorAll("h1,h2,h3").forEach(h => { h.id = h.textContent.trim().toLowerCase().replace(/[^a-z0-9 -]/g, "").replace(/ /g, "-"); });
+  // links to other files of the project: the user guide opens here, the rest on GitHub
+  const base = "__LINKBASE__";
+  if (base) doc.querySelectorAll("a[href]").forEach(a => {
+    const h = a.getAttribute("href");
+    if (/^([a-z]+:|#|\\/)/i.test(h)) return;
+    a.href = /^USER_GUIDE\\.md/i.test(h) ? h.replace(/^USER_GUIDE\\.md/i, "guide") : base + h;
+    a.target = "_blank"; a.rel = "noopener";
+  });
   if (location.hash) document.getElementById(decodeURIComponent(location.hash.slice(1)))?.scrollIntoView();
-});
+}, err => { const doc = document.getElementById("doc"); doc.innerHTML = "<h1>Not available</h1><p></p>"; doc.querySelector("p").textContent = err || "Couldn't load it."; });
 </script></body></html>"""
+README_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "README.md")
+
+
+def doc_page(title, src, footer, linkbase=""):
+    return Response(GUIDE_PAGE.replace("__TITLE__", title).replace("__SRC__", src).replace("__FOOTER__", footer)
+                    .replace("__LINKBASE__", linkbase), mimetype="text/html")
 
 
 @app.get("/guide")
 def guide():
-    return Response(GUIDE_PAGE.replace("__VERSION__", VERSION), mimetype="text/html")
+    return doc_page("Datasquint user guide", "guide.md", f"Datasquint {VERSION}")
+
+
+@app.get("/readme")
+def readme():
+    """README.md as a web page: the installed one, or with ?latest=1 the newest on GitHub (Settings → Updates)."""
+    if request.args.get("latest"):
+        latest = updater.status().get("latest") or "latest"
+        return doc_page(f"Datasquint {latest} README", "readme.md?latest=1",
+                        f"README of Datasquint {latest} on GitHub ({updater.REPO}, {updater.BRANCH}) · you're running {VERSION}",
+                        f"https://github.com/{updater.REPO}/blob/{updater.BRANCH}/")
+    return doc_page("Datasquint README", "readme.md", f"README of Datasquint {VERSION}, as installed",
+                    f"https://github.com/{updater.REPO}/blob/{updater.BRANCH}/")
+
+
+@app.get("/readme.md")
+def readme_md():
+    if request.args.get("latest"):
+        try:
+            return Response(updater.latest_readme(), mimetype="text/markdown; charset=utf-8")
+        except Exception as e:
+            log.warning("README of the latest version unavailable: %s", e)
+            return Response(f"Couldn't get the README of the latest version from GitHub: {e}", status=502,
+                            mimetype="text/plain; charset=utf-8")
+    try:
+        with open(README_FILE, encoding="utf-8") as fh:
+            return Response(fh.read(), mimetype="text/markdown; charset=utf-8")
+    except OSError:
+        abort(404)
 
 
 @app.get("/guide.md")

@@ -101,6 +101,21 @@ def _notes(changelog, current):
     return text if len(text) <= 6000 else text[:6000].rsplit("\n", 1)[0] + "\n…"
 
 
+_readme = {"version": None, "text": "", "at": 0}
+
+
+def latest_readme():
+    """README.md of the newest version on GitHub; kept until a newer version is found (or an hour, if unknown)."""
+    latest = _state.get("latest")
+    with _lock:
+        if _readme["text"] and _readme["version"] == latest and (latest or time.time() - _readme["at"] < 3600):
+            return _readme["text"]
+    text = _get(_raw("README.md")).decode("utf-8", "replace")
+    with _lock:
+        _readme.update(version=latest, text=text, at=time.time())
+    return text
+
+
 def check(force=False):
     """Look up the latest version on GitHub (cached for CHECK_EVERY seconds unless force)."""
     if MODE == "off":

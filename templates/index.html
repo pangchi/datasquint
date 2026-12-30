@@ -176,6 +176,7 @@ select{background:var(--bg);border:1px solid var(--line);border-radius:6px;paddi
 .updbox.avail{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 7%,transparent)}
 .updbox b{font-weight:600}
 .updbox details{margin-top:6px}
+.updlinks{display:flex;gap:14px;margin-top:6px;font-size:12.5px}.updlinks a{color:var(--accent)}
 .updbox summary{cursor:pointer;color:var(--accent);font-size:12.5px}
 .updmd{font-size:12.5px;line-height:1.5;max-height:200px;overflow:auto;margin:6px 0 0;padding:4px 10px;background:var(--bg);border-radius:6px}
 .updmd h2{font-size:13.5px;margin:8px 0 2px}.updmd h3{font-size:12.5px;margin:6px 0 2px;color:var(--muted)}
@@ -870,6 +871,7 @@ ol.steps time{color:var(--muted);font-variant-numeric:tabular-nums;margin-right:
     <div class="updbox" id="updBox">
       <div id="updLine">Checking…</div>
       <details id="updNotes" hidden><summary>What's new</summary><div class="updmd"></div></details>
+      <div class="updlinks"><a id="updReadme" href="/readme" target="_blank" rel="noopener" title="The README of the version you're running: setup, settings, troubleshooting">README</a><a id="updReadmeNew" href="/readme?latest=1" target="_blank" rel="noopener" hidden></a></div>
       <div class="updbar"><span id="updNote"></span><button class="btn" id="updCheck" type="button">Check now</button><button class="btn primary" id="updInstall" type="button" hidden>Update</button></div>
     </div>
   </div>
@@ -3451,6 +3453,10 @@ function showUpdate(u){
   else line.textContent = `Running ${u.current}. Checking GitHub…`;
   const notes = $("#updNotes");
   notes.hidden = !(u.available && u.notes); notes.querySelector(".updmd").innerHTML = u.notes ? md(u.notes) : "";
+  $("#updReadme").textContent = `README (${u.current})`;
+  const rn = $("#updReadmeNew"); rn.hidden = !u.available;
+  rn.textContent = `README of ${u.latest || "the new version"}`;
+  rn.title = "The README of the new version, from GitHub: read about it before you update";
   const src = `${u.repo} (${u.branch})`;
   $("#updNote").textContent = u.available && u.mode === "check"
     ? `From ${src}. Installing from the app is off (UPDATES=check); update by hand.`
