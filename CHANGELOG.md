@@ -8,6 +8,14 @@ All notable changes to Datasquint (called pgPeek up to 1.4.0). Versions follow `
 
 The version is set in `version.py`. It's shown at the bottom of the sidebar and on the Help page, returned by `/api/version`, and recorded in chat exports.
 
+## 2.30.0 — 2026-12-30
+
+### Added
+- **Authors control the skills they share.** The browser that shares a skill is its author: from that browser you can change it, move it back to My skills, or delete it, and the Skills window marks it *yours*. Others can use it but not change it; **Save copy** puts their own version in My skills. Each browser has a random author key; the server keeps only its SHA-256. **Export all chats** includes the key and **Import chats** adds it, so you keep control on a new PC or browser. The PC running Datasquint can always change any shared skill.
+
+### Changed
+- **`SKILLS_SHARED` now defaults to `author`**: anyone may share, only the author (or the PC running Datasquint) may change or delete. `on` keeps 2.29.0's behaviour, where anyone may change any shared skill. With `readonly`, only that PC may share, and authors keep control of their own. Skills shared with 2.29.0 have no author: change them from the PC running Datasquint, or set `SKILLS_SHARED=on`.
+
 ## 2.29.0 — 2026-12-30
 
 ### Added

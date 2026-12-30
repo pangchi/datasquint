@@ -7,8 +7,14 @@ two kinds:
 - My skills live in the user's browser (localStorage, like chats). The page sends the ones a chat uses
   with each request (local_skills); this module only checks their size.
 - Shared skills live here, in the same SQLite file as the saved connections (CONFIG_DB), so everyone
-  using this Datasquint server shares them. SKILLS_SHARED decides who may change them: on (anyone,
-  default), readonly (only from the server's own PC) or off (no shared skills).
+  using this Datasquint server shares them. The browser that shares one is its author: it holds a random
+  author key (in localStorage) and the server keeps only its SHA-256 (owner). SKILLS_SHARED decides who
+  may do what:
+    author   (default) anyone may share; only the author's browser, or the server's own PC, may change
+             or delete a shared skill
+    on       anyone may share, change or delete any shared skill
+    readonly only the server's own PC may share; authors keep full control of their own
+    off      no shared skills
 
 Turn one on for a chat from the Skills menu in the header, or mark it "Always on" to give it to every chat.
 
@@ -22,6 +28,7 @@ Claude SKILL.md, so a skill can be moved between Datasquint servers or kept in g
     ---
     1. Open the PR ...
 """
+import hashlib
 import os
 import re
 import sqlite3
@@ -33,9 +40,9 @@ BASE = os.path.dirname(os.path.abspath(__file__))
 CONFIG_DB = os.getenv("CONFIG_DB", os.path.join(BASE, "connections.sqlite"))
 
 NAME_MAX, DESC_MAX, BODY_MAX = 80, 500, int(os.getenv("SKILL_MAX_CHARS", 20000))
-SHARED = (os.getenv("SKILLS_SHARED", "on").strip().lower() or "on")
-if SHARED not in ("on", "readonly", "off"):
-    SHARED = "on"
+SHARED = (os.getenv("SKILLS_SHARED", "author").strip().lower() or "author")
+if SHARED not in ("author", "on", "readonly", "off"):
+    SHARED = "author"
 LOCAL_MAX = 20          # "My skills" sent with one request
 
 _lock = threading.Lock()
@@ -50,14 +57,46 @@ def _db():
         description TEXT NOT NULL DEFAULT '',
         instructions TEXT NOT NULL DEFAULT '',
         always INTEGER NOT NULL DEFAULT 0,
+        owner TEXT NOT NULL DEFAULT '',   -- SHA-256 of the author's browser key; '' = shared before 2.30.0
         created REAL NOT NULL,
         updated REAL NOT NULL)""")
+    if "owner" not in {r[1] for r in conn.execute("PRAGMA table_info(skills)")}:
+        conn.execute("ALTER TABLE skills ADD COLUMN owner TEXT NOT NULL DEFAULT ''")
     return conn
+
+
+def key_hash(key):
+    """The stored form of an author key: only a browser that holds the key can prove it wrote the skill."""
+    key = str(key or "").strip()
+    return hashlib.sha256(key.encode()).hexdigest() if re.fullmatch(r"[A-Za-z0-9_-]{16,128}", key) else ""
+
+
+def hashes(keys):
+    return {h for h in (key_hash(k) for k in (keys or [])[:20]) if h}
+
+
+def can_share(server_pc):
+    return SHARED in ("author", "on") or (SHARED == "readonly" and server_pc)
+
+
+def can_change(skill, mine, server_pc):
+    """Full control (change, delete, move): its author, and the server's own PC; anyone when SKILLS_SHARED=on."""
+    if SHARED == "off":
+        return False
+    return SHARED == "on" or server_pc or bool(skill.get("owner") and skill["owner"] in mine)
 
 
 def _row(r):
     return {"id": r["id"], "name": r["name"], "description": r["description"], "instructions": r["instructions"],
-            "always": bool(r["always"]), "updated": r["updated"]}
+            "always": bool(r["always"]), "updated": r["updated"], "owner": r["owner"]}
+
+
+def public(s, mine, server_pc):
+    """A skill as the page sees it: whether this browser wrote it and may change it, never the owner hash."""
+    out = {k: v for k, v in s.items() if k != "owner"}
+    out["yours"] = bool(s.get("owner") and s["owner"] in mine)
+    out["can_edit"] = can_change(s, mine, server_pc)
+    return out
 
 
 def list_all():
@@ -106,7 +145,8 @@ def _clean(data):
     return name, desc, body, 1 if data.get("always") else 0
 
 
-def save(data, sid=None):
+def save(data, sid=None, owner=""):
+    """Create (owner = the author's key hash) or update; an update keeps the original author."""
     name, desc, body, always = _clean(data)
     now = time.time()
     try:
@@ -118,8 +158,8 @@ def save(data, sid=None):
                     raise KeyError("That skill no longer exists. Another user may have deleted it.")
             else:
                 sid = uuid.uuid4().hex[:12]
-                conn.execute("INSERT INTO skills (id, name, description, instructions, always, created, updated) "
-                             "VALUES (?,?,?,?,?,?,?)", (sid, name, desc, body, always, now, now))
+                conn.execute("INSERT INTO skills (id, name, description, instructions, always, owner, created, updated) "
+                             "VALUES (?,?,?,?,?,?,?,?)", (sid, name, desc, body, always, owner, now, now))
             r = conn.execute("SELECT * FROM skills WHERE id = ?", (sid,)).fetchone()
     except sqlite3.IntegrityError:
         raise ValueError(f"A skill named '{name}' already exists.")

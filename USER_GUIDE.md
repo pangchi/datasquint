@@ -228,7 +228,7 @@ Keep one skill to one kind of task. Five short skills you switch on when needed 
 2. Open **How to use skills** and pick an example from **Start from an example**, or click **+ New skill** to start empty.
 3. Choose **Where** to keep it:
    - **My skills (this browser)**: only you see it. Use this for your own way of working.
-   - **Shared (everyone)**: everyone using this Datasquint server can use it. Use this for team procedures. (Greyed out? Your administrator lets shared skills be changed only on the Datasquint PC, or has turned them off.)
+   - **Shared (everyone)**: everyone using this Datasquint server can use it. Use this for team procedures. You are its **author**: from this browser you can always change it, move it back or delete it, and others can use it but not change it. (Greyed out? Your administrator lets only the Datasquint PC share skills, or has turned shared skills off.)
 4. Fill in:
    - **Name**: short, e.g. *Monthly yield report*. It also becomes the slash name `/monthly-yield-report`.
    - **When to use it**: one line, e.g. *When I ask for the monthly yield report*. It helps the AI know when the skill applies.
@@ -256,11 +256,14 @@ Tips: be specific (*"one decimal place"* rather than *"neat numbers"*); say what
 
 ### Move, back up and share
 
-- **Move between My skills and Shared**: open the skill, change **Where**, and click **Move**. A shared skill you aren't allowed to change can still be copied: choose **My skills** and click **Save copy**, then change your copy.
+- **Move between My skills and Shared**: open the skill, change **Where**, and click **Move**. Moving one you shared back to My skills takes it away from everyone else.
+- **Your shared skills**: in the Skills window they show *yours*. You control them from the browser you shared them from: change, move or delete them any time.
+- **Someone else's shared skill**: you can use it, but its fields are greyed out. To make your own version, choose **My skills** and click **Save copy**, then change your copy. (Your administrator can set Datasquint so that anyone may change shared skills; then they aren't greyed out.)
+- **New PC or browser?** Your control of the skills you shared belongs to this browser. **Export all chats** takes it with you: import that file on the new PC or browser and you can change your shared skills there too. If you clear this browser without that backup, only the PC running Datasquint can change them.
 - **Back up My skills**: they live in this browser, so clearing the browser's data deletes them. **Export all chats** includes them, and **Import chats** brings them back, also on another PC or browser.
 - **Send a skill to a colleague**: **Export .md** saves it as a file; they click **Import…** to add it to their My skills. Claude's `SKILL.md` files import the same way.
 - **Export all your skills at once**: click **Export all…** in the Skills window. You get one `.zip` file with a `my-skills` folder and a `shared` folder (tick **Only My skills** to leave the shared ones out). Use it as a backup, or to move your skills to another PC: there, click **Import…** and choose the `.zip`. Every skill in it goes into My skills; ones you already have are skipped.
-- **Shared skills** are for everyone: changing or deleting one changes it for everybody. Export it first if you're not sure.
+- **Shared skills** are for everyone: when you change or delete one you shared, it changes for everybody. Export it first if you're not sure.
 
 Every question in a chat sends the skills that are on, which uses part of the room the AI has for your files and conversation. Turn off skills you don't need in that chat.
 

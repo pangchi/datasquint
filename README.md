@@ -1,6 +1,6 @@
 # Datasquint
 
-**Version 2.29.0** · [Changelog](CHANGELOG.md)
+**Version 2.30.0** · [Changelog](CHANGELOG.md)
 
 Ask questions about your PostgreSQL databases and your CSV and Excel files in plain language. Datasquint is a ChatGPT-style web app (Flask) that works with any OpenAI-compatible model: the model writes read-only SQL, the app runs it, and the model answers from the results. It can also read files you attach, from single documents to zipped projects.
 
@@ -384,8 +384,17 @@ A skill is a set of saved instructions the model follows for one kind of task: t
 |---|---|---|
 | Kept | In the browser (localStorage, with the chats) | On the server: `connections.sqlite` (`CONFIG_DB`), table `skills` |
 | Who sees them | Only that browser | Everyone using this Datasquint server |
-| Who can change them | The owner | Set by `SKILLS_SHARED`: anyone (`on`, default), only the PC running Datasquint (`readonly`), or nobody, no shared skills (`off`) |
+| Who can change them | The owner | Its **author**: the browser that shared it, plus the PC running Datasquint. `SKILLS_SHARED` can widen or narrow this (below) |
 | Backup | **Export all chats** includes them; **Import chats** restores them | Back up `connections.sqlite`; updates leave it alone |
+
+**Authors.** Each browser has a random author key, kept in localStorage with the chats. Sharing a skill sends the key; the server stores only its SHA-256, so it can tell later that a request comes from the same browser without keeping anything that would let someone else claim it. The author has full control from that browser: change the skill, move it back to My skills, or delete it. Others see it marked as someone else's and can use it or **Save copy** into their My skills. The list shows *yours* next to skills you shared. **Export all chats** includes the browser's author keys, and **Import chats** adds them, so authorship moves with you to a new PC or browser; clearing the browser without that backup loses authorship, and then only the PC running Datasquint can change the skill. Skills shared before 2.30.0 have no author and can be changed from that PC only (or by anyone with `SKILLS_SHARED=on`).
+
+| `SKILLS_SHARED` | Who may share | Who may change or delete a shared skill |
+|---|---|---|
+| `author` (default) | Anyone | Its author, and the PC running Datasquint |
+| `on` | Anyone | Anyone |
+| `readonly` | Only the PC running Datasquint | Its author, and that PC |
+| `off` | Nobody: My skills only | — |
 
 **Using them**
 
@@ -543,7 +552,7 @@ Settings go in `.env` (see `env.example`). Restart `python app.py` after changin
 | `BROWSER_RESULT_CHARS` | `6000` | Most characters of extracted table rows shown to the model per result (the file has them all) |
 | `PART_NOTE_TOKENS` | `6000` | Default length of each part's notes when splitting; room for thinking models' reasoning (an empty part is retried with 4×, up to 32,000). Each browser can override it in **Settings → Notes per part** (500–32,000) |
 | `SKILL_MAX_CHARS` | `20000` | Longest instructions a skill may have. Every chat that uses a skill sends its instructions with each question |
-| `SKILLS_SHARED` | `on` | Shared skills: `on` (anyone may add, change or delete them), `readonly` (only from the PC running Datasquint; others use them and keep their own in My skills), `off` (My skills only) |
+| `SKILLS_SHARED` | `author` | Shared skills: `author` (anyone may share; only the author's browser, or the PC running Datasquint, may change or delete one), `on` (anyone may change any), `readonly` (only that PC may share; authors keep control of their own), `off` (My skills only). See [Skills](#skills) |
 | `UPLOAD_DIR` | `./uploads` | Where uploads are stored |
 
 **Server**
@@ -676,7 +685,7 @@ First look in the [error log](#error-log) for lines from the time it happened; t
 app.py               Flask app: chat streaming, uploads, splitting, API routes
 db.py                PostgreSQL: connections, schema, read-only queries, prompts
 store.py             Saved connections in SQLite, secrets encrypted
-skills.py            Skills: shared ones in SQLite, checks for My skills sent by the page, Markdown import/export, the prompt section
+skills.py            Skills: shared ones in SQLite with their author, checks for My skills sent by the page, Markdown and zip import/export, the prompt section
 ssh_tunnel.py        SSH tunnels (port forwarding) to reach databases
 filesql.py           SQL over attached CSV/TSV/Excel/Parquet/.csv.gz files (DuckDB, read-only sandbox)
 browser.py           Drives Microsoft Edge or Google Chrome with Selenium; reads pages as text with numbered elements and tables
@@ -730,11 +739,11 @@ All responses are JSON unless noted.
 
 **Skills**
 
-- `GET /api/skills` — shared skills: `{skills: [{id, name, description, instructions, always, updated}], max_chars, shared: on|readonly|off, can_edit}`
+- `GET /api/skills` — shared skills: `{skills: [{id, name, description, instructions, always, updated, yours, can_edit}], max_chars, shared: author|on|readonly|off, can_share, server_pc}`. Skill requests carry the browser's author keys in the header `X-Skill-Keys` (comma-separated); `yours` and `can_edit` are worked out from them
 - `POST /api/skills/parse` — `{markdown, filename}` → `{name, description, instructions, always}` without saving (importing into My skills)
 - `POST /api/skills/parse-zip` — multipart field `file` (a zip, at most 20 MB) → `{skills: [{name, description, instructions, always, file}], errors}` without saving
 - `POST /api/skills/export` — `{mine: [{name, description, instructions, always}], shared: true|false}` → a zip of `.md` files (`my-skills/`, `shared/`), header `X-Skills: <mine>,<shared>`
-- `POST /api/skills` — create a shared skill from `{name, description, instructions, always}`, or from a file with `{markdown, filename}`; `PUT /api/skills/<id>` — update; `DELETE /api/skills/<id>`. Returns the skill, or `{error}` with 400 (e.g. a name already used, instructions too long), 403 (`SKILLS_SHARED` is `off`, or `readonly` and the request isn't from the server's own PC) or 404
+- `POST /api/skills` — create a shared skill from `{name, description, instructions, always}`, or from a file with `{markdown, filename}`; `PUT /api/skills/<id>` — update; `DELETE /api/skills/<id>`. Creating makes the first key in `X-Skill-Keys` the author. Returns the skill, or `{error}` with 400 (e.g. a name already used, instructions too long), 403 (not allowed: see `SKILLS_SHARED`; only the author or the server's own PC may change or delete) or 404
 - `GET /api/skills/<id>/export` — the skill as a `.md` file (`text/markdown`)
 
 **Help and version**

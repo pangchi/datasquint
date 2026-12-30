@@ -739,7 +739,7 @@ ol.steps time{color:var(--muted);font-variant-numeric:tabular-nums;margin-right:
           <li><b>Turn it on</b> in a chat: tick it under <b>Skills ▾</b> at the top, or start a message with its slash name, e.g. <code>/monthly-yield-report May please</code>. <b>Always on</b> puts it in every chat.</li>
           <li><b>Check</b> the answer: under each reply, <i>Skill: …</i> shows which skills were used. Not quite right? Edit the instructions and press <b>Regenerate</b>.</li>
         </ol>
-        <p><b>My skills</b> are kept in this browser, private to you. Back them up with <b>Export all chats</b>, which includes them. <b>Shared</b> skills are kept on the Datasquint server for everyone using it.</p>
+        <p><b>My skills</b> are kept in this browser, private to you. Back them up with <b>Export all chats</b>, which includes them. <b>Shared</b> skills are kept on the Datasquint server for everyone using it; the browser that shares one keeps full control of it (marked <i>yours</i>).</p>
         <p>Keep each skill to one kind of task, and short: every question in a chat sends the skills that are on. <a href="/guide#skills-saved-instructions" target="_blank" rel="noopener">More in the guide</a>.</p>
         <label for="skExample">Start from an example</label>
         <select id="skExample" class="full"><option value="">Choose an example…</option></select>
@@ -2011,9 +2011,19 @@ function connName(id){ return conns.find(x => x.id === id)?.name || id; }
 
 /* ---- Skills: saved instructions the model follows. Two kinds:
    My skills: in this browser (state.mySkills, ids "l-…"), sent with each request as local_skills.
-   Shared: on the server (skills.py), sent as ids; SKILLS_SHARED decides who may change them.
+   Shared: on the server (skills.py), sent as ids. The browser that shares one is its author: it keeps a random
+   author key (state.authorKeys) and sends it with every skills request, so only it (or the server's own PC) may
+   change or delete that skill; SKILLS_SHARED=on lets anyone, off turns shared skills off.
    A chat's c.skills lists the ids it turned on; "Always on" skills go to every chat. ---- */
-let sharedSkills = [], skillMax = 20000, sharedMode = "on", sharedEditable = true, skEditing = null, skWhere = "mine";
+let sharedSkills = [], skillMax = 20000, sharedMode = "author", canShare = true, skEditing = null, skWhere = "mine";
+function authorKeys(){
+  if (!Array.isArray(state.authorKeys) || !state.authorKeys.length) {
+    const b = crypto.getRandomValues(new Uint8Array(24));
+    state.authorKeys = [[...b].map(x => x.toString(16).padStart(2, "0")).join("")]; save();
+  }
+  return state.authorKeys;
+}
+const skApi = (url, opts = {}) => api(url, { ...opts, headers: { "Content-Type": "application/json", "X-Skill-Keys": authorKeys().join(",") } });
 const SKILL_EXAMPLES = [
   { name: "Monthly yield report", description: "When I ask for the monthly yield report",
     instructions: "1. Query the AOI and test results for the month I name (this month if I don't say).\n2. Yield per line and per product = passed / tested, as a percentage with one decimal.\n3. Reply with:\n   - a table: line, product, tested, passed, yield %, change vs last month\n   - the three lines with the lowest yield in **bold**, with the top defect for each\n4. Finish with three short bullet points: what got better, what got worse, what to check first.\nDon't explain the SQL unless I ask." },
@@ -2025,10 +2035,10 @@ const SKILL_EXAMPLES = [
     instructions: "- Only read: SELECT queries.\n- Always filter by date; default to the last 30 days if I don't give a range.\n- Limit to 500 rows unless I ask for everything.\n- Use the line names as stored (e.g. SMT-1), not descriptions.\n- After the result, state the date range and filters used in one line." },
 ];
 async function loadSkills(){
-  const r = await api("/api/skills");
+  const r = await skApi("/api/skills");
   if (r.error) { sharedSkills = []; return; }
   sharedSkills = r.skills.map(x => ({ ...x, where: "shared" }));
-  skillMax = r.max_chars || skillMax; sharedMode = r.shared || "on"; sharedEditable = !!r.can_edit;
+  skillMax = r.max_chars || skillMax; sharedMode = r.shared || "author"; canShare = !!r.can_share;
 }
 function mySkills(){ return (state.mySkills ||= []).map(x => ({ ...x, where: "mine" })); }
 function allSkills(){ return [...mySkills(), ...sharedSkills]; }
@@ -2124,7 +2134,8 @@ function renderSkList(){
     if (!items.length) { const e = document.createElement("div"); e.className = "fieldnote"; e.style.padding = "0 8px"; e.textContent = "None yet"; list.appendChild(e); }
     items.forEach(s => {
       const it = document.createElement("div"); it.className = "conn" + (s.id === skEditing ? " active" : "");
-      it.tabIndex = 0; it.innerHTML = `<span></span>${s.always ? "<small>always on</small>" : ""}`;
+      const tags = [s.always && "always on", s.yours && "yours"].filter(Boolean).join(" · ");
+      it.tabIndex = 0; it.innerHTML = `<span></span>${tags ? `<small>${tags}</small>` : ""}`;
       it.querySelector("span").textContent = s.name; it.title = s.description || s.name;
       it.onclick = it.onkeydown = e => { if (e.type === "keydown" && e.key !== "Enter") return; editSkill(s.id); };
       list.appendChild(it);
@@ -2140,24 +2151,29 @@ function skCount(){
 }
 function setWhere(w){
   skWhere = w;
+  const s = skEditing && findSkill(skEditing);
   document.querySelectorAll("#skWhere button").forEach(b => {
     b.setAttribute("aria-checked", b.dataset.where === w);
     if (b.dataset.where === "shared") {
-      b.disabled = sharedMode === "off" || !sharedEditable;
+      const ownShared = s?.where === "shared" && s.can_edit;
+      b.disabled = sharedMode === "off" || (!canShare && !ownShared);
       b.title = sharedMode === "off" ? "Shared skills are turned off on this server"
-        : !sharedEditable ? "Shared skills can only be changed on the PC running Datasquint" : "Kept on the Datasquint server; everyone using it sees it";
+        : b.disabled ? "Only the PC running Datasquint can share skills on this server" : "Kept on the Datasquint server; everyone using it sees it";
     }
   });
-  const s = skEditing && findSkill(skEditing), locked = s?.where === "shared" && !sharedEditable;
+  const locked = s?.where === "shared" && !s.can_edit;
+  const others = sharedMode === "on" ? "Everyone else can use it, change it or delete it." : "Others can use it but not change or delete it.";
   $("#skWhereNote").textContent = locked
-    ? "This shared skill can only be changed on the PC running Datasquint. To change your own copy, choose My skills and Save."
+    ? "Shared by someone else: only they can change or delete it, from the browser they shared it from (or on the PC running Datasquint). To change your own copy, choose My skills and click Save copy."
     : w === "mine" ? "Private to you, in this browser. Clearing the browser's data deletes it: back up with Export all chats or Export .md."
-    : "Everyone using this Datasquint server sees it and can use it" + (sharedMode === "on" ? ", change it or delete it." : ".");
+    : s?.where === "shared" && s.yours ? "You shared this from this browser, so you have full control: change it, move it back to My skills, or delete it. " + others
+    : s?.where === "shared" ? "Everyone using this Datasquint server sees it. You can change it " + (sharedMode === "on" ? "because anyone may change shared skills on this server." : "from this PC, which runs Datasquint.")
+    : "Everyone using this Datasquint server will see it and can use it. You keep full control from this browser. " + others;
   ["#skName", "#skDesc", "#skBody"].forEach(q => $(q).readOnly = locked && w === "shared");
   $("#skAlways").disabled = locked && w === "shared";
-  $("#skSave").textContent = s && s.where !== w ? (s.where === "shared" && !sharedEditable ? "Save copy" : "Move") : "Save";
+  $("#skSave").textContent = s && s.where !== w ? (locked ? "Save copy" : "Move") : "Save";
   $("#skSave").disabled = locked && w === "shared";
-  $("#skDelete").hidden = !s || (s.where === "shared" && !sharedEditable);
+  $("#skDelete").hidden = !s || locked;
 }
 document.querySelectorAll("#skWhere button").forEach(b => b.onclick = () => { if (!b.disabled) setWhere(b.dataset.where); });
 function editSkill(id, draft){
@@ -2213,14 +2229,17 @@ $("#skSave").onclick = async () => {
   if (skWhere === "mine") {
     try { r = saveMine(v, moving ? null : skEditing); } catch (e) { return fail(e.message); }
   } else {
-    r = await api(!moving && skEditing ? `/api/skills/${skEditing}` : "/api/skills",
+    r = await skApi(!moving && skEditing ? `/api/skills/${skEditing}` : "/api/skills",
       { method: !moving && skEditing ? "PUT" : "POST", body: JSON.stringify(v) });
     if (r.error) return fail(r.error);
   }
   let how = "saved";
   if (moving) {
     if (old.where === "mine") { state.mySkills = state.mySkills.filter(x => x.id !== old.id); how = "moved to Shared"; }
-    else if (sharedEditable) { await api(`/api/skills/${old.id}`, { method: "DELETE" }); how = "moved to My skills"; }
+    else if (old.can_edit) {
+      const d = await skApi(`/api/skills/${old.id}`, { method: "DELETE" });
+      how = d.error ? "copied to My skills (the shared one stays: " + d.error + ")" : "moved to My skills";
+    }
     else how = "copied to My skills";
     if (how.startsWith("moved")) swapChatSkill(old.id, r.id);
   }
@@ -2237,7 +2256,7 @@ $("#skDelete").onclick = async () => {
   $("#skDlg").open || $("#skDlg").showModal();
   if (!a.ok) return;
   if (s.where === "shared") {
-    const r = await api(`/api/skills/${s.id}`, { method: "DELETE" });
+    const r = await skApi(`/api/skills/${s.id}`, { method: "DELETE" });
     if (r.error) { notify(r.error, true); return; }
   } else state.mySkills = state.mySkills.filter(x => x.id !== s.id);
   state.chats.forEach(c => { if (c.skills) c.skills = c.skills.filter(i => i !== s.id); }); save();
@@ -3061,6 +3080,10 @@ async function importChats(file){
   const list = Array.isArray(data) ? data : Array.isArray(data?.chats) ? data.chats : data?.messages ? [data] : null;
   if (!list) { notify(`${file.name} doesn't contain Datasquint chats.`, true); return; }
   const sk = importMySkills(data?.skills);
+  if (Array.isArray(data?.author_keys)) {   // full control of the shared skills shared from the exporting browser
+    const keys = data.author_keys.filter(k => typeof k === "string" && /^[\w-]{16,128}$/.test(k));
+    state.authorKeys = [...new Set([...(state.authorKeys || []), ...keys])].slice(0, 20); save();
+  }
   const before = state.chats.slice(), beforeCurrent = state.current;
   let added = 0, same = 0, bad = 0;
   const incoming = [];
@@ -3204,7 +3227,7 @@ $("#expJson").onclick = () => {
 $("#exportAll").onclick = () => {
   const chats = state.chats.filter(c => c.messages.length), mine = state.mySkills || [];
   if (!chats.length && !mine.length) { notify("There are no chats to export yet.", true); return; }
-  exportJSON(chats, `datasquint-chats-${today()}.json`, mine.length ? { skills: mine } : {});
+  exportJSON(chats, `datasquint-chats-${today()}.json`, { ...(mine.length ? { skills: mine } : {}), ...(state.authorKeys?.length ? { author_keys: state.authorKeys } : {}) });
   notify(`Exported ${chats.length} chat${chats.length !== 1 ? "s" : ""}` + (mine.length ? ` and ${mine.length} of My skills` : "") + ".");
 };
 $("#importBtn").onclick = () => $("#importFile").click();

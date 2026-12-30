@@ -1360,16 +1360,27 @@ def _from_server_pc():
     return request.remote_addr in ("127.0.0.1", "::1")
 
 
-def _shared_editable():
-    return skills.SHARED == "on" or (skills.SHARED == "readonly" and _from_server_pc())
+def _author_keys():
+    """This browser's author keys (header X-Skill-Keys, comma-separated), as hashes."""
+    return skills.hashes(request.headers.get("X-Skill-Keys", "").split(","))
 
 
-def _shared_refused():
+def _refuse_share():
     if skills.SHARED == "off":
         return jsonify(error="Shared skills are turned off on this server (SKILLS_SHARED=off). Use My skills."), 403
-    if not _shared_editable():
-        return jsonify(error="Shared skills can only be changed on the PC running Datasquint (SKILLS_SHARED=readonly). "
-                             "Save a copy in My skills instead."), 403
+    if not skills.can_share(_from_server_pc()):
+        return jsonify(error="Only the PC running Datasquint can share skills on this server (SKILLS_SHARED=readonly). "
+                             "Keep it in My skills instead."), 403
+    return None
+
+
+def _refuse_change(sid):
+    s = skills.get(sid)
+    if not s:
+        return jsonify(error="That skill no longer exists. Another user may have deleted it."), 404
+    if not skills.can_change(s, _author_keys(), _from_server_pc()):
+        return jsonify(error="Only the person who shared this skill can change or delete it, from the browser they "
+                             "shared it from (or on the PC running Datasquint). Save a copy in My skills instead."), 403
     return None
 
 
@@ -1377,8 +1388,9 @@ def _shared_refused():
 def skills_list():
     """Shared skills, and whether this browser may change them."""
     try:
-        return jsonify(skills=skills.list_all() if skills.SHARED != "off" else [], max_chars=skills.BODY_MAX,
-                       shared=skills.SHARED, can_edit=_shared_editable())
+        mine, pc = _author_keys(), _from_server_pc()
+        return jsonify(skills=[skills.public(x, mine, pc) for x in skills.list_all()] if skills.SHARED != "off" else [],
+                       max_chars=skills.BODY_MAX, shared=skills.SHARED, can_share=skills.can_share(pc), server_pc=pc)
     except Exception as e:
         return _err(e, 500)
 
@@ -1406,7 +1418,7 @@ def skills_export_all():
             mine.append({"name": name, "description": desc, "instructions": body, "always": bool(always)})
         except ValueError:
             continue
-    shared = skills.list_all() if data.get("shared", True) and skills.SHARED != "off" else []
+    shared = skills.list_all() if data.get("shared", True) and skills.SHARED != "off" else []   # owner isn't exported
     if not mine and not shared:
         return _err(ValueError("There are no skills to export yet."))
     return Response(skills.to_zip(mine, shared), mimetype="application/zip",
@@ -1432,28 +1444,31 @@ def skills_parse_zip():
 
 @app.post("/api/skills")
 def skills_create():
-    """A new shared skill, from the form ({name, description, instructions, always}) or a file ({markdown, filename})."""
-    refused = _shared_refused()
+    """A new shared skill, from the form ({name, description, instructions, always}) or a file ({markdown, filename}).
+    The browser's author key (X-Skill-Keys, first one) makes it the author."""
+    refused = _refuse_share()
     if refused:
         return refused
     data = request.get_json(force=True) or {}
     try:
         if "markdown" in data:
             data = skills.from_markdown(data["markdown"], data.get("filename", ""))
-        s = skills.save(data)
-        clog.info("Skill '%s' saved", s["name"])
-        return jsonify(s)
+        key = request.headers.get("X-Skill-Keys", "").split(",")[0]
+        s = skills.save(data, owner=skills.key_hash(key))
+        clog.info("Skill '%s' shared", s["name"])
+        return jsonify(skills.public(s, _author_keys(), _from_server_pc()))
     except Exception as e:
         return _err(e)
 
 
 @app.put("/api/skills/<sid>")
 def skills_update(sid):
-    refused = _shared_refused()
+    refused = _refuse_change(sid)
     if refused:
         return refused
     try:
-        return jsonify(skills.save(request.get_json(force=True) or {}, sid=sid))
+        return jsonify(skills.public(skills.save(request.get_json(force=True) or {}, sid=sid), _author_keys(),
+                                     _from_server_pc()))
     except KeyError as e:
         return _err(e, 404)
     except Exception as e:
@@ -1462,7 +1477,7 @@ def skills_update(sid):
 
 @app.delete("/api/skills/<sid>")
 def skills_delete(sid):
-    refused = _shared_refused()
+    refused = _refuse_change(sid)
     if refused:
         return refused
     try:
